@@ -59,11 +59,12 @@ const router = new VueRouter({
     },
 
     {
-      path: "/chatrooms",
+      path: "/chatrooms/:chatId?",
       name: "chat with your friends",
       component: ChatRoom,
       meta: {
         title: "chat with your friends",
+        fullHeight: true,
       },
     },
 

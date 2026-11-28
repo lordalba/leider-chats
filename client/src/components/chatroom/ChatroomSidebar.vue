@@ -1,182 +1,139 @@
 <template>
-  <div class="chatroom-sidebar">
-    <div class="sidebar-header" style="margin-bottom: 10%">
-      <button @click="$emit('close')"><i class="fa-solid fa-x"></i></button>
-      <h6>Chat Details</h6>
-    </div>
+  <div class="chatroom-details">
+    <b-sidebar
+      id="chat-details"
+      title="Chat details"
+      right
+      backdrop
+      shadow
+      lazy
+      :width="drawerWidth"
+      sidebar-class="chat-details-drawer"
+      :visible="visible"
+      @shown="onShown"
+      @change="onChange"
+    >
     <div class="sidebar-content">
-      <div style="text-align: center" class="details">
-        <img
+      <div class="details">
+        <UserAvatar
+          class="details-avatar"
+          :username="title"
           :src="friend ? friend.profilePictureUrl : chatroom.imageUrl"
-          alt="Chatroom"
-          class="sidebar-chatroom-image"
+          :user-id="friend ? friend._id : ''"
+          :size="100"
         />
-        <h4>{{ friend ? friend.username : chatroom.name }}</h4>
-        <p v-if="chatroom.isGroupChat">
-          Group Chat - {{ chatroom.participants.length }} participants
+        <h4>{{ title }}</h4>
+        <p v-if="isGroupChat">
+          Group chat · {{ participants.length }} participants
         </p>
-        <p v-else>
-          {{ friend.age }} • {{ friend.profession }} • {{ friend.location }}
-        </p>
+        <p v-else-if="friendDetails">{{ friendDetails }}</p>
       </div>
       <ChatWorkspaces ref="workspaces" :chatroom-id="chatroom._id" />
-      <h5 style="margin-bottom: 5%">
-        {{ isGroupChat ? "Participants:" : "Related Groups" }}
-      </h5>
-      <ul>
-        <div v-if="isGroupChat">
+
+      <template v-if="isGroupChat">
+        <h5 class="section-title">Participants</h5>
+        <ul class="row-list">
           <li
-            v-for="participant in chatroom.participants"
+            v-for="participant in participants"
             :key="participant._id"
-            class="user-details"
+            class="participant-row"
+            :data-participant-id="participant._id"
           >
-            <div
-              @click="toggleAccordion(participant._id)"
-              class="participant-header"
-            >
-              <img
-                :src="participant.profilePictureUrl"
-                alt="User"
-                class="participant-image"
-              />
-              {{ participant.username }}
-              <i
-                :class="[
-                  'accordion-icon',
-                  expandedParticipantId === participant._id
-                    ? 'fa-solid fa-chevron-up'
-                    : 'fa-solid fa-chevron-down',
-                ]"
-              ></i>
-            </div>
-            <div
-              v-if="participant._id !== $store.state.connectedUser._id"
-              v-show="expandedParticipantId === participant._id"
-              class="accordion-content"
-            >
-              <p
-                class="accordion-option"
-                style="border-bottom: 1px solid var(--line)"
-                @click="messageParticipant(participant)"
-              >
-                Send Message
-              </p>
-              <p
-                v-if="isUserAdmin($store.state.connectedUser)"
-                class="accordion-option"
-                style="border-bottom: 1px solid var(--line)"
-                @click="changeUserAdminStatus(participant)"
-              >
-                {{`${isUserAdmin(participant) ? 'Remove' : 'Add'} Admin permissions`}} 
-              </p>
-              <p
-                v-if="isUserAdmin($store.state.connectedUser)"
-                class="accordion-option"
-                @click="removeParticipant(participant)"
-              >
-                Remove Participant
-              </p>
-            </div>
-            <div v-if="isUserAdmin(participant)" class="admin-mark">
-              Group Admin
-            </div>
-          </li>
-          <div style="border-bottom: 1px solid var(--line-strong)"></div>
-          <div
-            v-if="isUserAdmin($store.state.connectedUser)"
-            class="permissions-details delete-chat-option"
-            id="delete-chat"
-          >
-            <i class="fa-solid fa-shield-halved" id="permissions-icon"></i>
-            Admin-Only Mode
-            <ToggleSwitch
-              :value="chatroom.adminPermissions"
-              @update:value="updateAdminPermissions"
+            <UserAvatar
+              :username="participant.username"
+              :src="participant.profilePictureUrl"
+              :user-id="participant._id"
+              :size="40"
             />
-          </div>
-          <div
-            class="user-details delete-chat-option"
-            id="delete-chat"
-            @click="openExitModal"
-          >
-            <div style="margin-right: auto;">
-              <i
-                class="fa-solid fa-arrow-right-from-bracket"
-                id="delete-chat-icon"
-              ></i>
-              Exit Group
-            </div>
-          </div>
-          <ConfirmationModal
-            v-if="showExitModal"
-            title="Confirm Exiting GroupChat"
-            description="Are you sure you want to exit this group chat?"
-            confirmText="Yes"
-            cancelText="No"
-            :onConfirm="confirmExit"
-            :onCancel="closeExitModal"
-          />
-          <div
-            v-if="isUserAdmin($store.state.connectedUser)"
-            class="user-details delete-chat-option"
-            id="delete-chat"
-            @click="openDeleteModal"
-          >
-            <div style="margin-right: auto;">
-              <i class="fa-solid fa-trash" id="delete-chat-icon"></i>
-              Delete GroupChat
-            </div>
-          </div>
-          <!-- Generic Confirmation Modal -->
-          <ConfirmationModal
-            v-if="showDeleteModal"
-            title="Confirm Deletion"
-            description="Are you sure you want to delete this group chat?"
-            confirmText="Yes"
-            cancelText="No"
-            :onConfirm="confirmDelete"
-            :onCancel="closeDeleteModal"
-          />
-        </div>
-        <div v-else>
-          <h5 v-if="relatedGroups.length == 0" style="opacity: .6; text-align: center;">
-        Pretty empty here..<br>
-        (sure you're friends?)
-      </h5>
-          <li
-            v-for="group in relatedGroups"
-            :key="group._id"
-            class="user-details"
-            id="delete-chat"
-            @click="handleChosenChatroom(group._id)"
-            @mouseover="hoveredGroupId = group._id"
-            @mouseleave="hoveredGroupId = null"
-          >
-            <div v-if="hoveredGroupId === group._id">
-              Click to enter chatroom
-            </div>
-            <div v-else>
-              <img :src="group.imageUrl" alt="User" class="participant-image" />
-              {{ group.name }}
-            </div>
+            <span class="row-name">{{ participant.username }}</span>
+            <span v-if="isMe(participant)" class="chip">You</span>
+            <span v-if="isUserAdmin(participant)" class="chip chip-admin">Admin</span>
+            <b-dropdown
+              v-if="!isMe(participant)"
+              right
+              no-caret
+              variant="link"
+              size="sm"
+              class="participant-menu"
+              toggle-class="participant-menu-toggle"
+              :toggle-attrs="{ 'aria-label': `Actions for ${participant.username}` }"
+            >
+              <template #button-content>
+                <i class="fa-solid fa-ellipsis-vertical" aria-hidden="true"></i>
+              </template>
+              <b-dropdown-item-button @click="$emit('message-participant', participant._id)">
+                <i class="fa-solid fa-message fa-fw" aria-hidden="true"></i> Message
+              </b-dropdown-item-button>
+              <template v-if="amAdmin">
+                <b-dropdown-item-button @click="changeUserAdminStatus(participant)">
+                  <i class="fa-solid fa-user-shield fa-fw" aria-hidden="true"></i>
+                  {{ isUserAdmin(participant) ? "Remove as admin" : "Make admin" }}
+                </b-dropdown-item-button>
+                <b-dropdown-item-button variant="danger" @click="removeParticipant(participant)">
+                  <i class="fa-solid fa-user-minus fa-fw" aria-hidden="true"></i> Remove from group
+                </b-dropdown-item-button>
+              </template>
+            </b-dropdown>
           </li>
+        </ul>
+
+        <div v-if="amAdmin" class="admin-only form-check form-switch">
+          <input
+            id="admin-only-toggle"
+            class="form-check-input"
+            type="checkbox"
+            role="switch"
+            :checked="!!chatroom.adminPermissions"
+            aria-describedby="admin-only-help"
+            @change="updateAdminPermissions($event.target.checked)"
+          />
+          <label class="form-check-label" for="admin-only-toggle">
+            Only admins can send messages
+          </label>
+          <small id="admin-only-help" class="helper">Members can still read the chat.</small>
         </div>
-      </ul>
+
+        <div class="danger-actions">
+          <b-button variant="outline-danger" block @click="confirmExit">
+            <i class="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i> Leave group
+          </b-button>
+          <b-button v-if="amAdmin" variant="danger" block @click="confirmDelete">
+            <i class="fa-solid fa-trash" aria-hidden="true"></i> Delete group
+          </b-button>
+        </div>
+      </template>
+
+      <template v-else>
+        <h5 class="section-title">Related groups</h5>
+        <p v-if="!relatedGroups.length" class="empty">No groups in common yet</p>
+        <ul v-else class="row-list">
+          <li v-for="group in relatedGroups" :key="group._id">
+            <button type="button" class="group-row" @click="handleChosenChatroom(group._id)">
+              <UserAvatar :username="group.name" :src="group.imageUrl" :size="40" />
+              <span class="row-name">{{ group.name }}</span>
+            </button>
+          </li>
+        </ul>
+      </template>
     </div>
+    </b-sidebar>
   </div>
 </template>
 
 <script>
-import { fetchRelatedChatrooms } from "@/api/ChatRoomService"; // Replace with your API service
-import ToggleSwitch from "../ToggleSwitch.vue";
-import ConfirmationModal from "../ConfirmationModal.vue";
+import { fetchRelatedChatrooms } from "@/api/ChatRoomService";
 import ChatWorkspaces from "./ChatWorkspaces.vue";
+import UserAvatar from "@/components/workspaces/UserAvatar.vue";
+import { chatPartner, chatTitle } from "@/chat/chatList";
+import { personDetails } from "@/chat/newChat";
+import { confirmDanger } from "@/workspaces/confirm";
 
+// Emits: update:visible, chatroom-selected(chatId), chatroom-exited(chatId),
+// message-participant(userId) (the parent creates/opens the direct chat).
 export default {
   components: {
-    ToggleSwitch,
-    ConfirmationModal,
     ChatWorkspaces,
+    UserAvatar,
   },
   props: {
     chatroom: {
@@ -193,282 +150,325 @@ export default {
       type: Number,
       default: 0,
     },
+    visible: {
+      type: Boolean,
+      default: false,
+    },
   },
   data() {
     return {
-      friend: null,
       relatedGroups: [],
-      showDeleteModal: false,
-      showExitModal: false,
-      hoveredGroupId: null,
-      hoverOnPermissions: false,
-      expandedParticipantId: null,
+      isPhone: false,
     };
   },
-  async mounted() {
-    if (this.focusWorkspaces) this.scrollToWorkspaces();
-    if (!this.isGroupChat) {
-      this.friend = this.extractFriendFromChatroom();
-      const response = await fetchRelatedChatrooms(this.friend._id);
-      this.relatedGroups = response.data;
-    }
+  mounted() {
+    if (this.visible) this.loadRelatedGroups();
   },
   methods: {
+    async loadRelatedGroups() {
+      if (this.isGroupChat || !this.friend) return;
+      const friendId = this.friend._id;
+      try {
+        const response = await fetchRelatedChatrooms(friendId);
+        if (this.friend && this.friend._id === friendId) {
+          this.relatedGroups = response.data;
+        }
+      } catch (error) {
+        console.error("Failed to load related groups:", error);
+      }
+    },
+    onShown() {
+      if (this.focusWorkspaces) this.scrollToWorkspaces();
+    },
+    onChange(open) {
+      if (open !== this.visible) this.$emit("update:visible", open);
+    },
+    // The drawer sits under the app header, whose height varies by viewport.
+    measure() {
+      this.isPhone = window.matchMedia("(max-width: 767.98px)").matches;
+      const header = document.querySelector(".header");
+      const bottom = header ? Math.ceil(header.getBoundingClientRect().bottom) : 0;
+      document.documentElement.style.setProperty("--chat-drawer-top", `${bottom}px`);
+    },
     scrollToWorkspaces() {
       this.$nextTick(() => {
         const section = this.$refs.workspaces;
         if (section && section.$el) section.$el.scrollIntoView({ block: "start", behavior: "smooth" });
       });
     },
-    toggleAccordion(participantId) {
-      this.expandedParticipantId =
-        this.expandedParticipantId === participantId ? null : participantId;
+    isMe(user) {
+      return user._id === this.myId;
     },
-    getPermissionsText() {
-      return this.chatroom.adminPermissions ? "On" : "Off";
+    isUserAdmin(user) {
+      return (this.chatroom.admins || []).includes(user._id);
     },
-    extractFriendFromChatroom() {
-      const chatParticipants = this.chatroom.participants || [];
-      return chatParticipants.find(
-        (participant) => participant._id !== this.$store.state.connectedUser._id
+    // Dropdown items are hidden once the box opens: return focus to the toggle.
+    menuToggle(participant) {
+      return this.$el.querySelector(
+        `[data-participant-id="${participant._id}"] .participant-menu-toggle`
       );
     },
-    async updateAdminPermissions(newState) {
+    updateAdminPermissions(newState) {
+      if (!this.socket) {
+        this.$toast.error("Couldn't change who can send messages. Check your connection and try again.");
+        return;
+      }
       this.socket.emit("updateAdminPermissions", this.chatroom._id, newState);
     },
     changeUserAdminStatus(participant) {
-      this.socket.emit("updateUserAdminStatus", this.chatroom._id, participant._id, !this.isUserAdmin(participant));
-    },
-    removeParticipant(participant) {
-      this.socket.emit("removeParticipantFromChat", this.chatroom._id, participant._id, participant.username, this.$store.state.connectedUser.username);
-    },
-    isUserAdmin(user) {
-      return this.chatroom.admins.includes(user._id);
-    },
-    openDeleteModal() {
-      this.showDeleteModal = true;
-    },
-    openExitModal() {
-      this.showExitModal = true;
-    },
-    closeDeleteModal() {
-      this.showDeleteModal = false;
-    },
-    closeExitModal() {
-      this.showExitModal = false;
-    },
-    async confirmDelete() {
-      try {
-        if (this.socket) {
-          this.socket.emit(
-            "deleteRoom",
-            this.chatroom._id,
-            this.$store.state.connectedUser._id
-          );
-        }
-        this.closeDeleteModal();
-      } catch (error) {
-        console.error("Failed to delete chatroom:", error);
-        alert("Failed to delete the chatroom. Please try again."); // Optional error alert
+      if (!this.socket) {
+        this.$toast.error("Couldn't change admin status. Check your connection and try again.");
+        return;
       }
+      this.socket.emit(
+        "updateUserAdminStatus",
+        this.chatroom._id,
+        participant._id,
+        !this.isUserAdmin(participant)
+      );
+    },
+    async removeParticipant(participant) {
+      const ok = await confirmDanger(this.$bvModal, {
+        title: "Remove from group",
+        message: `Remove ${participant.username} from ${this.title}?`,
+        okTitle: "Remove",
+        returnFocus: this.menuToggle(participant),
+      });
+      if (!ok) return;
+      if (!this.socket) {
+        this.$toast.error(`Couldn't remove ${participant.username}. Check your connection and try again.`);
+        return;
+      }
+      this.socket.emit(
+        "removeParticipantFromChat",
+        this.chatroom._id,
+        participant._id,
+        participant.username,
+        this.$store.state.connectedUser.username
+      );
     },
     async confirmExit() {
-      try {
-        if (this.socket) {
-          this.socket.emit(
-            "exitRoom",
-            this.chatroom._id,
-            this.$store.state.connectedUser._id,
-            this.$store.state.connectedUser.username
-          );
-
-          this.$emit("chatroom-exited", this.chatroom._id);
-        }
-
-        this.closeExitModal();
-      } catch (error) {
-        console.error("Failed to exit chatroom:", error);
-        alert("Failed to exit the chatroom. Please try again."); // Optional error alert
+      const ok = await confirmDanger(this.$bvModal, {
+        title: "Leave group",
+        message: `Leave ${this.title}?`,
+        okTitle: "Leave",
+      });
+      if (!ok) return;
+      if (!this.socket) {
+        this.$toast.error("Couldn't leave the group. Check your connection and try again.");
+        return;
       }
+      this.socket.emit(
+        "exitRoom",
+        this.chatroom._id,
+        this.myId,
+        this.$store.state.connectedUser.username
+      );
+      this.$emit("chatroom-exited", this.chatroom._id);
+    },
+    async confirmDelete() {
+      const ok = await confirmDanger(this.$bvModal, {
+        title: "Delete group",
+        message: `Delete ${this.title} for everyone? This can't be undone.`,
+        okTitle: "Delete",
+      });
+      if (!ok) return;
+      if (!this.socket) {
+        this.$toast.error("Couldn't delete the group. Check your connection and try again.");
+        return;
+      }
+      this.socket.emit("deleteRoom", this.chatroom._id, this.myId);
     },
     handleChosenChatroom(chatRoomId) {
       this.$emit("chatroom-selected", chatRoomId);
     },
   },
   computed: {
+    myId() {
+      const u = this.$store.state.connectedUser;
+      return (u && u._id) || "";
+    },
+    friend() {
+      return chatPartner(this.chatroom, this.myId);
+    },
+    friendDetails() {
+      return personDetails(this.friend);
+    },
+    title() {
+      return chatTitle(this.chatroom, this.myId);
+    },
+    participants() {
+      return this.chatroom.participants || [];
+    },
+    amAdmin() {
+      return this.isUserAdmin({ _id: this.myId });
+    },
+    drawerWidth() {
+      return this.isPhone ? "100%" : "380px";
+    },
     socket() {
       return this.$store.getters["socket/socket"];
     },
   },
   watch: {
+    visible(open) {
+      if (open) {
+        this.measure();
+        this.loadRelatedGroups();
+      }
+    },
     focusWorkspaces(focus) {
       // A number: a second click while open changes it and scrolls again.
       if (focus) this.scrollToWorkspaces();
-    },
-    chatroom: {
-      immediate: true,
-      handler() {},
-      deep: true,
     },
   },
 };
 </script>
 
 <style scoped>
-.chatroom-sidebar {
-  position: fixed;
-  right: 0;
-  top: 0;
-  width: 380px;
-  height: 100vh;
-  background: var(--surface);
-  box-shadow: -2px 0 5px var(--shadow);
-  padding: 20px;
-  overflow-y: auto;
-}
-
-.sidebar-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.sidebar-header button {
-  background: none;
-  border: none;
-  font-size: 18px;
-  cursor: pointer;
-}
-
 .details {
-  margin-bottom: 10%;
+  text-align: center;
+  padding-bottom: 16px;
+  margin-bottom: 16px;
   border-bottom: 1px solid var(--line-strong);
 }
 
-.sidebar-chatroom-image {
-  width: 100px;
-  height: 100px;
-  border-radius: 50%;
+.details-avatar {
+  display: inline-flex;
   margin-bottom: 10px;
-  object-fit: cover; /* Ensure the image scales properly without distortion */
 }
 
-.permissions-details {
-  padding: 3%;
-  cursor: pointer;
-  border-bottom: 1px solid var(--line);
-}
-
-.user-details:hover {
-  background-color: var(--line);
-}
-
-.participant-image {
-  width: 60px; /* Updated size for participant images */
-  height: 60px;
-  border-radius: 50%; /* Make the image circular */
-  object-fit: cover; /* Prevent distortion of the image */
-  margin-right: 10px; /* Add spacing between the image and text */
-}
-
-.sidebar-content ul {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-}
-
-.sidebar-content li {
-  display: flex;
-  align-items: center;
-  margin-bottom: 15px; /* Space between participants */
+.sidebar-content {
+  padding: 0 16px 20px;
 }
 
 .sidebar-content h4 {
   margin: 10px 0;
   font-size: 18px;
   font-weight: bold;
-  text-align: center;
+  overflow-wrap: anywhere;
 }
 
-.sidebar-content p {
+.details p,
+.empty {
   font-size: 14px;
   color: var(--muted);
-  text-align: center;
   margin: 5px 0;
 }
 
-#delete-chat {
-  bottom: 0px;
-  font-size: 120%;
+.empty {
+  text-align: center;
 }
 
-#delete-chat-icon {
-  margin-right: 10px;
-  color: var(--danger);
+.section-title {
+  margin: 20px 0 8px;
+  font-size: 1rem;
+  font-weight: 700;
 }
 
-#permissions-icon {
-  margin-right: 7px;
-  color: var(--plum);
+.row-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
 }
 
-#delete-chat {
+.participant-row,
+.group-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 6px 4px;
+}
+
+.participant-row {
   border-bottom: 1px solid var(--line);
 }
 
-
-
-.user-details {
-  padding: 10px;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column; /* Arrange items in a row */
-  align-items: center; /* Vertically align items */
-  justify-content: flex-start; /* Align items to the left */
-  transition: background-color 0.3s;
-  gap: 10px; /* Add spacing between child elements */
+.row-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
 }
 
-.participant-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%; /* Ensure it spans the width for the accordion icon alignment */
+.chip {
+  flex: none;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: var(--sunken);
+  color: var(--muted);
 }
 
-.accordion-icon {
-  margin-left: auto;
-  font-size: 16px;
-}
-
-.accordion-content {
-  padding: 10px 15px;
-  background-color: var(--surface);
-  border-radius: 5px;
-  margin-top: 5px;
-  width: 100%;
-  transition: max-height 0.3s ease, opacity 0.3s ease;
-}
-
-.accordion-option {
-  cursor: pointer;
-  margin: 5px 0;
-  color: var(--plum);
-  font-weight: 500;
-  transition: color 0.2s ease;
-}
-
-.accordion-option:hover {
+.chip-admin {
+  background: var(--plum-soft);
   color: var(--plum-strong);
 }
 
-.admin-mark {
-  margin-right: auto;
-  color: var(--plum);
-  background-color: var(--plum-soft);
-  font-size: smaller;
-  font-weight: 500;
-  border-radius: 5%;
-  padding: 3px 6px;
+.participant-menu {
+  flex: none;
+}
+
+.participant-menu ::v-deep .participant-menu-toggle {
+  min-width: 36px;
+  min-height: 36px;
+  color: var(--ink);
+}
+
+.group-row {
+  width: 100%;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.group-row:hover {
+  background: var(--sunken);
+}
+
+.group-row:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.admin-only {
+  margin: 16px 0 0;
+}
+
+.admin-only .form-check-input:checked {
+  background-color: var(--brand);
+  border-color: var(--brand);
+}
+
+.helper {
+  display: block;
+  color: var(--muted);
+}
+
+.danger-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 20px;
+}
+</style>
+
+<style>
+/* Unscoped: b-sidebar renders its own root. Sits under the app header. */
+.chat-details-drawer.b-sidebar {
+  top: var(--chat-drawer-top, 0px);
+  height: calc(100vh - var(--chat-drawer-top, 0px));
+  max-width: 100vw;
+  background: var(--surface);
+  color: var(--ink);
+}
+.chat-details-drawer .b-sidebar-header {
+  font-size: 1rem;
 }
 </style>

@@ -12,10 +12,11 @@ export const fetchChatRooms = async () => {
   });
 };
 
-export const fetchChatMessages = async (chatroomId) => {
+export const fetchChatMessages = async (chatroomId, { before } = {}) => {
   const token = getAuthToken();
 
   return await axios.get(`${API_URL}/messages/${chatroomId}`, {
+    params: before ? { before } : undefined,
     headers: {
       Authorization: `Bearer ${token}`,
     },

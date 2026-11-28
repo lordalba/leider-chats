@@ -61,6 +61,7 @@ export default {
 #app {
   display: flex; /* Flexbox layout for sidebar and content */
   height: 100vh; /* Full viewport height */
+  height: 100dvh; /* Phones: exclude the browser's own bars */
   overflow: hidden; /* Prevent scrolling */
 }
 

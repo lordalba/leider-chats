@@ -22,4 +22,6 @@ export default interface IMessage extends Document {
   seenBy: mongoose.Types.ObjectId[];
   // System messages about a workspace (e.g. "created") link to it.
   workspaceId?: mongoose.Types.ObjectId;
+  editedAt?: Date;
+  deletedAt?: Date;
 }

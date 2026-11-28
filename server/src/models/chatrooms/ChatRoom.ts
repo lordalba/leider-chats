@@ -12,8 +12,16 @@ const chatRoomSchema = new Schema<IChatRoom>(
       },
     ],
     lastMessage: {
-      content: { type: String },
+      content: { type: String, default: null },
+      type: {
+        type: String,
+        enum: ["text", "voice", "image", "location", "file", "system"],
+        default: "text",
+      },
+      senderName: { type: String },
       timestamp: { type: Date },
+      // Set when the message this preview describes was deleted.
+      deleted: { type: Boolean, required: false },
     },
     imageUrl: {
       type: String,
@@ -26,6 +34,15 @@ const chatRoomSchema = new Schema<IChatRoom>(
     isGroupChat: {
       type: Boolean,
       required: true
+    },
+    // Direct chats only: the two sorted participant ids joined by ":". The
+    // unique index makes concurrent "open our direct chat" requests resolve
+    // to one document. Groups never set it (sparse).
+    directKey: {
+      type: String,
+      required: false,
+      unique: true,
+      sparse: true,
     },
     admins: [
       {

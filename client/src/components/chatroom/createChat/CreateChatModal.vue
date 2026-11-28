@@ -1,332 +1,300 @@
 <template>
-  <div v-if="isOpen" class="modal-overlay" @click="closeModal">
-    <div class="modal-content" @click.stop>
-      <i
-        class="fa-solid fa-xmark"
-        @click="closeModal"
-        style="position: fixed; top: 0; left: 0"
-      ></i>
-      <div
-        class="slides"
-        :style="{ transform: `translateX(-${currentSlide * 100}%)` }"
-      >
-        <!-- Slide 1: Select Members -->
-        <div class="slide">
-          <h3>Select Chatroom Members</h3>
-          <div class="member-selection">
-            <label v-for="friend in friends" :key="friend.id">
+  <b-modal
+    :visible="visible"
+    title="New chat"
+    content-class="ws-scope"
+    dialog-class="new-chat-dialog"
+    centered
+    scrollable
+    @hidden="reset"
+    @change="(v) => $emit('update:visible', v)"
+  >
+    <!-- Step 1: pick friends -->
+    <template v-if="step === 1">
+      <div v-if="!friends.length" class="no-friends">
+        <p>Add friends to start chatting</p>
+        <router-link to="/friends" @click.native="close">Find friends</router-link>
+      </div>
+      <template v-else>
+        <b-form-input
+          v-model="query"
+          type="search"
+          class="friend-search"
+          aria-label="Search friends"
+          placeholder="Search friends"
+          autocomplete="off"
+          autofocus
+        />
+        <p v-if="!visibleFriends.length" class="no-match">
+          No friends match "{{ query.trim() }}"
+        </p>
+        <ul v-else class="friend-list" aria-label="Friends">
+          <li v-for="friend in visibleFriends" :key="friend._id">
+            <label class="friend-row">
               <input
+                v-model="selected"
                 type="checkbox"
+                class="friend-check"
                 :value="friend._id"
-                v-model="selectedFriends"
               />
-              <img
-                v-if="!isEditing"
+              <UserAvatar
+                :username="friend.username"
                 :src="friend.profilePictureUrl"
-                alt="Profile Picture"
-                class="profile-picture"
+                :user-id="friend._id"
+                :size="40"
               />
-              {{ friend.username }}
+              <span class="friend-name">{{ friend.username }}</span>
             </label>
-          </div>
-        </div>
+          </li>
+        </ul>
+      </template>
+    </template>
 
-        <!-- Slide 2: Set Chat Room Name and Image -->
-        <div class="slide">
-          <h3>Set Chat Room Details</h3>
-          <div class="form-group">
-            <label for="chatName">Chat Room Name:</label>
-            <input
-              type="text"
-              v-model="chatName"
-              id="chatName"
-              placeholder="Enter chat room name"
-            />
-          </div>
-          <div class="form-group">
-            <label for="chatImage">Chat Room Image:</label>
-            <input
-              type="file"
-              name="chatImage"
-              @change="handleImageUpload"
-              id="chatImage"
-            />
-          </div>
-          <img
-            v-if="previewImage"
-            :src="previewImage"
-            alt="Chat Room Preview"
-            class="preview-image"
-          />
-        </div>
+    <!-- Step 2: groups only, name and photo -->
+    <b-form v-else @submit.prevent="createGroup">
+      <b-form-group label="Group name" label-for="new-group-name">
+        <b-form-input
+          id="new-group-name"
+          v-model="groupName"
+          :maxlength="GROUP_NAME_MAX"
+          placeholder="e.g. Road trip crew"
+          autofocus
+          aria-describedby="new-group-name-count"
+        />
+        <small id="new-group-name-count" class="name-count">
+          {{ groupName.length }}/{{ GROUP_NAME_MAX }}
+        </small>
+      </b-form-group>
+      <b-form-group label="Group photo (optional)" label-for="new-group-photo">
+        <input
+          id="new-group-photo"
+          ref="photoInput"
+          type="file"
+          accept="image/*"
+          class="form-control photo-input"
+          @change="onPhotoPicked"
+        />
+      </b-form-group>
+      <div v-if="photoPreview" class="photo-preview">
+        <img :src="photoPreview" alt="Group photo preview" />
+        <b-button variant="link" size="sm" @click="clearPhoto">Remove photo</b-button>
       </div>
+      <p class="members-note">{{ selected.length + 1 }} members, including you</p>
+    </b-form>
 
-      <div class="navigation-buttons">
-        <button class="nav-button" v-if="currentSlide !== 0" @click="prevSlide">
-          Previous
-        </button>
-        <button
-          class="nav-button"
-          id="next-btn"
-          v-if="currentSlide < slides.length - 1 && selectedFriends.length > 0"
-          @click="nextSlide"
+    <template #modal-footer>
+      <template v-if="step === 1">
+        <b-button variant="outline-secondary" @click="close">Cancel</b-button>
+        <b-button
+          v-if="friends.length"
+          variant="primary"
+          class="primary-action"
+          :disabled="action.kind === 'none' || submitting"
+          @click="onPrimary"
         >
-          Next
-        </button>
-        <button
-          v-else-if="currentSlide == slides.length - 1"
-          class="nav-button"
-          id="next-btn"
-          style="width: 200px"
-          @click="createChatRoom"
+          {{ action.label }}
+        </b-button>
+      </template>
+      <template v-else>
+        <b-button variant="outline-secondary" :disabled="submitting" @click="step = 1">Back</b-button>
+        <b-button
+          variant="primary"
+          :disabled="submitting || !nameValid"
+          @click="createGroup"
         >
-          Create Chat Room
-        </button>
-      </div>
-    </div>
-  </div>
+          Create group
+        </b-button>
+      </template>
+    </template>
+  </b-modal>
 </template>
 
 <script>
 import { createChatroom } from "@/api/ChatRoomService";
-import store from "@/store/store";
+import UserAvatar from "@/components/workspaces/UserAvatar.vue";
+import {
+  GROUP_NAME_MAX,
+  chatParticipants,
+  createErrorMessage,
+  filterFriends,
+  groupNameValid,
+  primaryAction,
+} from "@/chat/newChat";
 
+// Emits `created(chatId)` with the new (or already existing direct) chat.
 export default {
+  name: "CreateChatModal",
+  components: { UserAvatar },
   props: {
-    isOpen: {
-      type: Boolean,
-      default: false,
-    },
-    friends: {
-      type: Array,
-    },
+    visible: { type: Boolean, default: false },
+    friends: { type: Array, default: () => [] },
   },
   data() {
     return {
-      slides: [1, 2], // Just a placeholder to control the slide count
-      currentSlide: 0,
-      selectedFriends: [],
-      chatName: "",
-      chatImage: null,
-      previewImage: null,
+      step: 1,
+      query: "",
+      selected: [],
+      groupName: "",
+      photo: null,
+      photoPreview: null,
+      submitting: false,
+      GROUP_NAME_MAX,
     };
   },
-  methods: {
-    closeModal() {
-      this.$emit("close");
+  computed: {
+    visibleFriends() {
+      return filterFriends(this.friends, this.query);
     },
-    nextSlide() {
-      if (this.currentSlide < this.slides.length - 1) {
-        this.currentSlide += 1;
-      }
+    action() {
+      return primaryAction(this.selected, this.friends);
     },
-    prevSlide() {
-      if (this.currentSlide > 0) {
-        this.currentSlide -= 1;
-      }
+    nameValid() {
+      return groupNameValid(this.groupName);
     },
-    handleImageUpload(event) {
-      const file = event.target.files[0];
-      this.chatImage = file;
-
-      if (file) {
-        const reader = new FileReader();
-        reader.onload = (e) => {
-          this.previewImage = e.target.result;
-        };
-        reader.readAsDataURL(file);
-      }
-    },
-    async createChatRoom() {
-      this.selectedFriends.push(store.state.connectedUser._id);
-
-      const formData = new FormData();
-      formData.append("participants", JSON.stringify(this.selectedFriends));
-      formData.append("name", this.chatName == "" ? null : this.chatName);
-      formData.append("chatImage", this.chatImage);
-      try {
-        const response = await createChatroom(formData);
-        const chat = response.data;
-        if (this.socket) {
-          this.socket.emit("createdChatroom", chat._id);
-          this.restartCardData();
-
-          this.closeModal();
-          this.$toast.success(`A new chatroom has been created! 🎉`);
-        }
-      } catch (error) {
-        console.error("Error while creating chatroom:", error);
-      }
-    },
-    restartCardData() {
-      this.currentSlide = 0;
-      this.selectedFriends = [];
-      this.chatName = "";
-      this.chatImage = null;
-      this.previewImage = null;
+    myId() {
+      const u = this.$store.state.connectedUser;
+      return (u && u._id) || "";
     },
   },
-  computed: {
-    socket() {
-      return this.$store.getters["socket/socket"];
+  beforeDestroy() {
+    this.revokePreview();
+  },
+  methods: {
+    close() {
+      this.$emit("update:visible", false);
+    },
+    onPrimary() {
+      if (this.action.kind === "direct") this.submit();
+      else if (this.action.kind === "next") this.step = 2;
+    },
+    createGroup() {
+      if (!this.nameValid) return;
+      this.submit();
+    },
+    async submit() {
+      if (this.submitting) return;
+      const isGroup = this.selected.length > 1;
+      const form = new FormData();
+      form.append("participants", JSON.stringify(chatParticipants(this.selected, this.myId)));
+      if (isGroup) {
+        form.append("name", this.groupName.trim());
+        if (this.photo) form.append("chatImage", this.photo);
+      }
+      this.submitting = true;
+      try {
+        const response = await createChatroom(form);
+        this.$emit("created", response.data._id);
+        this.close();
+      } catch (error) {
+        console.error("Error while creating chat:", error);
+        this.$toast.error(createErrorMessage(error));
+      } finally {
+        this.submitting = false;
+      }
+    },
+    onPhotoPicked(event) {
+      const file = event.target.files && event.target.files[0];
+      this.revokePreview();
+      this.photo = file || null;
+      this.photoPreview = file ? URL.createObjectURL(file) : null;
+    },
+    clearPhoto() {
+      this.revokePreview();
+      this.photo = null;
+      this.photoPreview = null;
+      if (this.$refs.photoInput) this.$refs.photoInput.value = "";
+    },
+    revokePreview() {
+      if (this.photoPreview) URL.revokeObjectURL(this.photoPreview);
+    },
+    reset() {
+      this.revokePreview();
+      this.step = 1;
+      this.query = "";
+      this.selected = [];
+      this.groupName = "";
+      this.photo = null;
+      this.photoPreview = null;
+      this.submitting = false;
     },
   },
 };
 </script>
 
 <style scoped>
-/* Styling for the input box */
-input[type="text"] {
+.no-friends,
+.no-match {
+  text-align: center;
+  color: var(--muted);
+  margin: 12px 0;
+}
+.no-friends p {
+  margin-bottom: 8px;
+}
+.friend-search {
+  margin-bottom: 12px;
+}
+.friend-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.friend-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
   width: 100%;
-  padding: 10px;
-  border: 2px solid var(--line);
-  border-radius: 4px;
-  font-size: 16px;
-  box-sizing: border-box;
-  transition: border-color 0.3s;
-}
-
-input[type="text"]:focus {
-  border-color: var(--brand);
-  outline: none;
-}
-
-/* Styling for file input */
-input[type="file"] {
-  border: none;
-  font-size: 16px;
-  margin-top: 10px;
-  background: none;
-}
-
-.form-group {
-  margin-bottom: 15px;
-}
-
-.modal-overlay {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100vw;
-  height: 100vh;
-  background: var(--overlay);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.modal-content {
-  position: relative;
-  width: 80%;
-  max-width: 600px;
-  padding: 20px;
-  background: var(--raised);
-  overflow: hidden;
-  border-radius: 45px;
-}
-
-.member-selection::-webkit-scrollbar {
-  width: 8px;
-}
-
-.member-selection::-webkit-scrollbar-track {
-  background: var(--sunken);
-  border-radius: 10px;
-}
-
-.member-selection::-webkit-scrollbar-thumb {
-  background-color: var(--brand-soft);
-  border-radius: 10px;
-  border: 2px solid var(--sunken);
-}
-
-.member-selection {
-  scrollbar-width: thin;
-  scrollbar-color: var(--apricot) var(--sunken);
-}
-
-.slides {
-  display: flex;
-  transition: transform 0.5s ease;
-}
-
-.slide {
-  flex: 0 0 100%;
-  padding: 20px;
-  box-sizing: border-box;
-  text-align: center;
-}
-.member-selection {
-  align-items: start;
-  text-align: start;
-  overflow-y: auto;
-  max-height: 300px;
-}
-.member-selection label {
-  display: block;
-  margin: 5px 0;
-  padding: 8px;
-  border: 2px solid var(--line);
-  border-radius: 45px;
-  font-size: 30px;
-}
-
-.profile-picture {
-  width: 70px; /* Adjust size */
-  height: 70px; /* Adjust size */
-  border: 2px solid var(--line-strong);
-  border-radius: 50%; /* Circular picture */
-  margin: 5px; /* Center the picture and pull it up */
-  object-fit: cover; /* Ensure the picture covers the area */
-}
-
-.preview-image {
-  margin-top: 10px;
-  max-width: 100%;
-  max-height: 150px;
-}
-
-.navigation-buttons {
-  display: inline-block;
-  align-items: center;
-}
-
-.nav-button {
-  background-color: var(--surface);
-  border: 1px solid var(--line);
+  min-height: 52px;
+  margin: 0;
+  padding: 6px 8px;
   border-radius: 8px;
-  box-shadow: var(--shadow) 0 2px 5px 0;
-  box-sizing: border-box;
-  color: var(--ink);
   cursor: pointer;
-  display: inline-block;
-  font-family: "Amazon Ember", sans-serif;
-  font-size: 13px;
-  line-height: 29px;
-  padding: 0 10px 0 11px;
-  position: relative;
-  text-align: center;
-  text-decoration: none;
-  user-select: none;
-  -webkit-user-select: none;
-  touch-action: manipulation;
-  vertical-align: middle;
-  width: 100px;
-  margin-right: 20px;
 }
-
-.nav-button:hover {
-  background-color: var(--surface);
+.friend-row:hover {
+  background: var(--sunken);
 }
-
-.nav-button:focus {
-  border-color: var(--brand);
-  box-shadow: var(--shadow) 0 2px 5px 0;
-  outline: 0;
+.friend-check {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--brand);
 }
-
-#next-btn {
-  background-color: var(--brand-strong) !important;
-  color: var(--on-brand);
+.friend-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.name-count {
+  display: block;
+  text-align: right;
+  color: var(--muted);
+}
+.photo-input {
+  max-width: 100%;
+}
+.photo-preview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.photo-preview img {
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid var(--line);
+}
+.members-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+.primary-action {
+  max-width: 60vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>
