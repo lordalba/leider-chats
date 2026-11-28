@@ -52,6 +52,9 @@ export function markSeen(messages, user) {
   const uid = idOf(user._id);
   return (messages || []).map((m) => {
     if (seenIds(m).has(uid)) return m;
-    return { ...m, seenBy: [...(m.seenBy || []), user._id] };
+    return {
+      ...m,
+      seenBy: [...(m.seenBy || []), { _id: user._id, username: user.username, profilePictureUrl: user.profilePictureUrl }],
+    };
   });
 }

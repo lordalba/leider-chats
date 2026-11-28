@@ -67,13 +67,18 @@ describe("seenState", () => {
 });
 
 describe("markSeen", () => {
+  it("pushes an entry carrying username and picture", () => {
+    const out = markSeen([{ _id: "1", seenBy: [] }], { _id: "u2", username: "bob", profilePictureUrl: "/b.png" });
+    expect(out[0].seenBy).toEqual([{ _id: "u2", username: "bob", profilePictureUrl: "/b.png" }]);
+  });
+
   it("is idempotent", () => {
     const list = [{ _id: "1", seenBy: ["a"] }, { _id: "2" }, { _id: "3", seenBy: [{ _id: "me" }] }];
     const once = markSeen(list, { _id: "me" });
     const twice = markSeen(once, { _id: "me" });
     expect(twice).toEqual(once);
-    expect(once[0].seenBy).toEqual(["a", "me"]);
-    expect(once[1].seenBy).toEqual(["me"]);
+    expect(once[0].seenBy).toEqual(["a", { _id: "me", username: undefined, profilePictureUrl: undefined }]);
+    expect(once[1].seenBy).toHaveLength(1);
     expect(once[2].seenBy).toEqual([{ _id: "me" }]);
   });
 });

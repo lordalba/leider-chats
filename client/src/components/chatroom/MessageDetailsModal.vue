@@ -47,9 +47,14 @@ export default {
     },
     filteredSeenBy() {
       const me = this.$store.state.connectedUser._id;
-      return (this.message.seenBy || []).filter(
-        (u) => u && typeof u === "object" && u._id !== me
-      );
+      return (this.message.seenBy || [])
+        .filter(Boolean)
+        .map((u) =>
+          typeof u === "object"
+            ? { ...u, username: u.username || "Unknown member" }
+            : { _id: String(u), username: "Unknown member", profilePictureUrl: "" }
+        )
+        .filter((u) => String(u._id) !== String(me));
     },
   },
 };
