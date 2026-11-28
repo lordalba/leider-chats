@@ -8,6 +8,7 @@
  * workspaces. Writes client/scripts/ui-shots/demo.json for shots.js.
  */
 const fs = require("fs");
+const zlib = require("zlib");
 const path = require("path");
 const mongoose = require("mongoose");
 const { io } = require("socket.io-client");
@@ -16,6 +17,8 @@ const MONGO_URI = process.env.MONGO_URI || "mongodb://127.0.0.1:27017/leider-cha
 const API_URL = process.env.API_URL || "http://localhost:3000";
 const PASSWORD = "Passw0rd!";
 const CHAT_NAME = "Road trip crew";
+const LONG_NAME = "Weekly sync: planning, retrospectives, snacks, and the rest of the long name";
+const MEDIA_DIR = path.join(__dirname, "..", "uploads", "chatrooms", "media");
 const OUT = path.join(__dirname, "..", "..", "client", "scripts", "ui-shots", "demo.json");
 
 const host = new URL(MONGO_URI.replace(/^mongodb(\+srv)?:/, "http:")).hostname;
@@ -30,6 +33,49 @@ const day = (offset) => {
   const pad = (n) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 };
+
+// A 320x200 gradient PNG, generated so no binary lives in the repo.
+function makePng() {
+  const w = 320, h = 200;
+  const raw = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y++) {
+    const row = y * (w * 3 + 1);
+    for (let x = 0; x < w; x++) {
+      raw[row + 1 + x * 3] = Math.round((x / w) * 255);
+      raw[row + 2 + x * 3] = Math.round((y / h) * 255);
+      raw[row + 3 + x * 3] = 160;
+    }
+  }
+  const crcTable = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc = (buf) => {
+    let c = 0xffffffff;
+    for (const byte of buf) c = crcTable[(c ^ byte) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const out = Buffer.alloc(body.length + 8);
+    out.writeUInt32BE(data.length, 0);
+    body.copy(out, 4);
+    out.writeUInt32BE(crc(body), body.length + 4);
+    return out;
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk("IHDR", ihdr),
+    chunk("IDAT", zlib.deflateSync(raw)),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
 
 async function api(route, body) {
   const res = await fetch(API_URL + route, {
@@ -96,6 +142,17 @@ async function main() {
     await db.collection("chatrooms").deleteOne({ _id: chat._id });
   }
 
+  // Same for the direct chat (alice and bob only) and the long chat.
+  const oldDirect = await db
+    .collection("chatrooms")
+    .find({ isGroupChat: false, participants: { $all: [byName.alice._id, byName.bob._id], $size: 2 } })
+    .toArray();
+  const oldLong = await db.collection("chatrooms").find({ name: LONG_NAME }).toArray();
+  for (const chat of [...oldDirect, ...oldLong]) {
+    await db.collection("messages").deleteMany({ chatRoomId: chat._id });
+    await db.collection("chatrooms").deleteOne({ _id: chat._id });
+  }
+
   const alice = byName.alice;
   const { insertedId: chatId } = await db.collection("chatrooms").insertOne({
     participants: people.map(([username]) => byName[username]._id),
@@ -106,6 +163,90 @@ async function main() {
     createdAt: new Date(),
     updatedAt: new Date(),
   });
+
+  // ---- Chat messages (inserted directly so they can be backdated) ----
+  fs.mkdirSync(MEDIA_DIR, { recursive: true });
+  fs.writeFileSync(path.join(MEDIA_DIR, "demo-photo.png"), makePng());
+  fs.writeFileSync(path.join(MEDIA_DIR, "demo-a.b.c.tar.gz"), Buffer.from("demo archive placeholder\n"));
+  const mediaBase = `${API_URL}/uploads/chatrooms/media/`;
+  const id = (name) => byName[name]._id;
+  const ago = (minutes) => new Date(Date.now() - minutes * 60000);
+  const DAY = 1440;
+  const insertMessages = async (chatRoomId, list) => {
+    const docs = list.map((m) => ({
+      chatRoomId,
+      senderId: id(m.from),
+      content: m.content,
+      type: m.type || "text",
+      ...(m.mediaUrl && { mediaUrl: m.mediaUrl }),
+      ...(m.fileName && { fileName: m.fileName }),
+      seenBy: [],
+      createdAt: m.at,
+      updatedAt: m.at,
+      timestamp: m.at,
+    }));
+    await db.collection("messages").insertMany(docs);
+    const last = docs[docs.length - 1];
+    await db
+      .collection("chatrooms")
+      .updateOne({ _id: chatRoomId }, { $set: { lastMessage: { content: last.content, timestamp: last.timestamp } } });
+  };
+
+  await insertMessages(chatId, [
+    { from: "alice", at: ago(3 * DAY + 30), content: "Welcome to the crew chat!" },
+    { from: "bob", at: ago(3 * DAY + 20), content: "Glad to be here. Who is driving?" },
+    { from: "demo01", at: ago(3 * DAY + 10), content: "I can drive the first leg." },
+    { from: "alice", at: ago(DAY + 90), content: "Did everyone see the route draft?" },
+    { from: "bob", at: ago(DAY + 60), content: "Yes, looks good to me." },
+    { from: "alice", at: ago(DAY + 59), content: "Great, I will book the first campsite tonight." },
+    { from: "demo01", at: ago(DAY + 30), content: "Can we leave an hour earlier on Friday?" },
+    { from: "alice", at: ago(300), content: "Morning all.\nHere is the plan for today:\n1. Pack the van  2. Pick up the tents  3. Meet at 6" },
+    { from: "bob", at: ago(280), content: "Docs are here: https://example.com/road-trip/itinerary?day=1&utm_source=chat" },
+    { from: "demo01", at: ago(260), content: "x".repeat(2000) },
+    { from: "alice", at: ago(200), type: "image", content: "Route photo", fileName: "demo-photo.png", mediaUrl: mediaBase + "demo-photo.png" },
+    { from: "bob", at: ago(180), type: "file", content: "a.b.c.tar.gz", fileName: "a.b.c.tar.gz", mediaUrl: mediaBase + "demo-a.b.c.tar.gz" },
+    { from: "demo01", at: ago(160), type: "location", content: "32.0853,34.7818" },
+    { from: "alice", at: ago(120), content: "Nice, see you at the pin." },
+    { from: "alice", at: ago(117), content: "Bringing snacks too." },
+    { from: "bob", at: ago(100), content: "Perfect." },
+    ...Array.from({ length: 14 }, (_, i) => ({
+      from: ["alice", "bob", "demo01"][i % 3],
+      at: ago(90 - i * 5),
+      content: `Quick update number ${i + 1}: still on track.`,
+    })),
+  ]);
+
+  const { insertedId: directChatId } = await db.collection("chatrooms").insertOne({
+    participants: [alice._id, byName.bob._id],
+    name: "Direct chat",
+    isGroupChat: false,
+    admins: [],
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  });
+  await insertMessages(directChatId, [
+    { from: "bob", at: ago(DAY + 5), content: "Hey Alice, are you in for the trip?" },
+    { from: "alice", at: ago(40), content: "Absolutely. Booking things tonight." },
+    { from: "bob", at: ago(35), content: "Awesome, talk later." },
+  ]);
+
+  const { insertedId: longChatId } = await db.collection("chatrooms").insertOne({
+    participants: [alice._id, byName.bob._id],
+    name: LONG_NAME,
+    isGroupChat: true,
+    admins: [alice._id],
+    adminPermissions: false,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  });
+  await insertMessages(
+    longChatId,
+    Array.from({ length: 180 }, (_, i) => ({
+      from: i % 2 ? "bob" : "alice",
+      at: ago((180 - i) * 7),
+      content: `Message ${i + 1} of 180`,
+    }))
+  );
 
   const login = await api("/api/auth/login", { email: alice.email, password: PASSWORD });
   if (!login.body.token) throw new Error(`login failed: ${login.status}`);
@@ -178,6 +319,8 @@ async function main() {
   const demo = {
     workspaceId,
     chatId: String(chatId),
+    directChatId: String(directChatId),
+    longChatId: String(longChatId),
     docId: String(doc._id),
     whiteboardId: String(wb._id),
     email: alice.email,

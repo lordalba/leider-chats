@@ -10,6 +10,7 @@
  * Output: client/ui-shots-out/*.png — each line prints PAGE SCROLL / H-OVERFLOW.
  */
 const fs = require("fs");
+const { execFileSync } = require("child_process");
 const path = require("path");
 const { launch } = require("./cdp");
 
@@ -31,6 +32,16 @@ const asBob = args.includes("--as") && args[args.indexOf("--as") + 1] === "bob";
 const slow = args.includes("--slow");
 
 const ws = (rest = "") => `${APP}/workspaces/${demo.workspaceId}${rest}`;
+
+// Opens a chat from the list. Chats are picked by card text for now; once
+// /chatrooms/:chatId routing exists, switch this one helper to
+// b.nav(APP + "/chatrooms/" + id, 3000).
+async function openChat(b, text) {
+  await b.nav(`${APP}/chatrooms`, 3000);
+  await b.click(".friend-item", text, 2500);
+}
+const sendAs = (who, chatId, text) =>
+  execFileSync(process.execPath, [path.join(__dirname, "send-as.js"), who, chatId, text], { stdio: "inherit" });
 
 // Each scene ends on the screen to capture. Names get a "-mobile" suffix at 390px.
 const scenes = [
@@ -73,6 +84,28 @@ const scenes = [
     const focused = await b.eval(`document.activeElement === document.querySelector('.item-rename input')`);
     if (!focused) console.log("  ! rename input lost focus");
   }],
+  ["c01-list", async (b) => b.nav(`${APP}/chatrooms`, 3000)],
+  ["c02-group", async (b) => openChat(b, "Road trip crew")],
+  ["c03-direct", async (b) => openChat(b, "bob")],
+  ["c04-details", async (b) => {
+    await openChat(b, "Road trip crew");
+    await b.click(".chatroom-top-bar", null, 2000);
+  }],
+  ["c05-new-chat", async (b) => {
+    await b.nav(`${APP}/chatrooms`, 3000);
+    await b.click(".create-chat", null, 1500);
+  }],
+  ["c06-long-scrolled-up", async (b) => {
+    await openChat(b, "Weekly sync");
+    await b.eval(`(() => { const el = document.querySelector(".message-list"); if (el) el.scrollTop = 0; })()`);
+    await b.sleep(800);
+    sendAs("bob", demo.longChatId, "New message while scrolled up");
+    await b.sleep(1500);
+  }],
+  ["c07-attach-menu", async (b) => {
+    await openChat(b, "Road trip crew");
+    await b.click(".upload-trigger", null, 1000);
+  }],
   ["07-chat-details", async (b) => {
     await b.nav(`${APP}/chatrooms`, 3000);
     await b.click(".friend-item", "Road trip crew", 2500);
@@ -81,11 +114,19 @@ const scenes = [
 ];
 
 async function login(b) {
-  await b.nav(`${APP}/login`, 3000);
-  await b.waitFor('input[type="password"]');
-  await b.type('input[type="text"]', asBob ? demo.bobEmail : demo.email);
-  await b.type('input[type="password"]', demo.password);
-  await b.click('button[type="submit"]', null, 2500);
+  // The login form changed; get a token from the API and restore the session
+  // with a reload (the app reads the token only at startup).
+  const res = await fetch("http://localhost:3000/api/auth/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email: asBob ? demo.bobEmail : demo.email, password: demo.password }),
+  });
+  const { token } = await res.json();
+  if (!token) throw new Error(`login failed: ${res.status}`);
+  await b.nav(`${APP}/login`, 2000);
+  await b.eval(`localStorage.setItem("token", ${JSON.stringify(token)})`);
+  await b.eval("location.reload()").catch(() => {});
+  await b.sleep(3000);
 }
 
 async function main() {
