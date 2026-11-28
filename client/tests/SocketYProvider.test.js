@@ -129,7 +129,12 @@ describe("SocketYProvider", () => {
     expect(a.provider.synced).toBe(true);
     a.ydoc.getText("quill").insert(0, "hello ");
     b.ydoc.getText("quill").insert(0, "world");
-    await tick(30);
+    await until(
+      () =>
+        text(a.ydoc).length === 11 &&
+        text(a.ydoc) === text(b.ydoc) &&
+        text(hub.doc) === text(a.ydoc)
+    );
     expect(text(a.ydoc)).toBe(text(b.ydoc));
     expect(text(hub.doc)).toBe(text(a.ydoc));
     expect(text(a.ydoc)).toHaveLength(11);
@@ -178,10 +183,12 @@ describe("SocketYProvider", () => {
   it("updates received from the hub are not re-emitted (no echo loop: hub receives each update once)", async () => {
     const hub = new FakeHub();
     const a = await makeProvider(hub);
-    await makeProvider(hub);
+    const b = await makeProvider(hub);
     a.ydoc.getText("quill").insert(0, "x");
-    await tick(30);
+    await until(() => text(b.ydoc) === "x");
     a.ydoc.getText("quill").insert(1, "y");
+    await until(() => text(b.ydoc) === "xy" && hub.received.length >= 2);
+    // Give a (wrong) echo from B time to reach the hub before checking.
     await tick(30);
     expect(hub.received).toHaveLength(2);
   });
@@ -192,7 +199,7 @@ describe("SocketYProvider", () => {
     const before = a.socket.listenerCount();
     expect(before).toBeGreaterThan(0);
     a.provider.destroy();
-    await tick(10);
+    await until(() => hub.events.includes("doc:close"));
     expect(hub.events).toContain("doc:close");
     expect(a.socket.listenerCount()).toBe(0);
     a.ydoc.getText("quill").insert(0, "after");
@@ -224,7 +231,7 @@ describe("SocketYProvider", () => {
     a.provider.on("error", (e) => errors.push(e.message));
     expect(MAX_UPDATE_BYTES).toBeLessThan(5e6);
     a.ydoc.getText("quill").insert(0, "x".repeat(MAX_UPDATE_BYTES + 10));
-    await tick(30);
+    await until(() => errors.length > 0);
     expect(hub.received).toHaveLength(0);
     expect(errors).toEqual(["diverged"]);
     // Later edits build on the unsent one, so they are not sent either,
@@ -247,7 +254,9 @@ describe("SocketYProvider", () => {
       a.provider.on("error", (e) => errors.push(e.message));
       hub.failUpdates = "invalid";
       a.ydoc.getText("quill").insert(0, "x");
-      await tick(100);
+      await until(() => errors.length > 0);
+      // Time for a (wrong) retry to reopen the doc before checking.
+      await tick(30);
       expect(errors).toEqual(["diverged"]);
       expect(hub.events.filter((e) => e === "doc:open")).toHaveLength(1);
     });
@@ -309,14 +318,14 @@ describe("SocketYProvider status events", () => {
     p.socket.drop();
     expect(p.last()).toMatchObject({ connected: false, synced: false });
     p.socket.reconnect();
-    await tick(30);
+    await until(() => p.last().connected && p.last().synced);
     expect(p.last()).toMatchObject({ connected: true, synced: true });
   });
 
   it("reports diverged after an oversized update", async () => {
     const p = await watched(new FakeHub());
     p.ydoc.getText("quill").insert(0, "x".repeat(MAX_UPDATE_BYTES + 10));
-    await tick(30);
+    await until(() => p.last().diverged);
     expect(p.last()).toMatchObject({ diverged: true, synced: false });
   });
 
@@ -325,15 +334,18 @@ describe("SocketYProvider status events", () => {
     const p = await watched(hub);
     hub.failUpdates = "server_error";
     p.ydoc.getText("quill").insert(0, "hi");
-    await tick(30);
+    await until(() => p.last().retrying);
     expect(p.last()).toMatchObject({ retrying: true });
     p.provider.destroy();
   });
 
   it("only emits when something changed", async () => {
-    const p = await watched(new FakeHub());
+    const hub = new FakeHub();
+    const p = await watched(hub);
     const count = p.states.length;
     p.ydoc.getText("quill").insert(0, "a");
+    await until(() => text(hub.doc) === "a");
+    // Time for the update's ack to land before checking.
     await tick(30);
     expect(p.states.length).toBe(count);
   });
