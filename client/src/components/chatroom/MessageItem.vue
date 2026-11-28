@@ -72,6 +72,8 @@
             </div>
           </template>
 
+          <span v-if="hasCaption" class="text caption"><template v-for="(part, i) in parts"><a v-if="part.kind === 'link'" :key="i" :href="part.href" target="_blank" rel="noopener noreferrer">{{ part.value }}</a><template v-else>{{ part.value }}</template></template></span>
+
           <span class="meta"><span v-if="edited" class="edited">edited</span><span class="time">{{ time }}</span><span
               v-if="row.mine && !deleted"
               class="ticks"
@@ -167,6 +169,14 @@ export default {
     },
     parts() {
       return linkify(this.message.content);
+    },
+    // Photos, voice notes and files can carry a caption (sent as content).
+    hasCaption() {
+      return (
+        !this.deleted &&
+        ["image", "voice", "file"].includes(this.message.type) &&
+        !!this.message.content
+      );
     },
     myId() {
       const me = this.$store.state.connectedUser;
@@ -328,6 +338,7 @@ export default {
 
 .bubble {
   min-width: 0;
+  max-width: 100%;
   padding: 6px 10px;
   border-radius: 12px;
   color: var(--ink);
@@ -342,6 +353,11 @@ export default {
 
 .bubble-theirs {
   background-color: var(--surface);
+}
+
+.caption {
+  display: block;
+  margin-top: 4px;
 }
 
 .text a {
@@ -420,7 +436,9 @@ export default {
   border-radius: 10px;
   overflow: hidden;
   cursor: pointer;
-  width: min(280px, 100%);
+  /* A definite width: the bubble is content-sized, so % would resolve to ~0. */
+  width: min(280px, 65vw);
+  max-width: 100%;
   aspect-ratio: 7 / 8;
   max-height: 320px;
 }
@@ -437,7 +455,8 @@ export default {
 }
 
 .map-container {
-  width: min(320px, 100%);
+  width: min(320px, 70vw);
+  max-width: 100%;
   aspect-ratio: 16 / 10;
   border-radius: 10px;
   overflow: hidden;

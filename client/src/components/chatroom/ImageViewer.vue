@@ -9,7 +9,13 @@
   >
     <div v-if="image" class="viewer-body">
       <img :src="image.src" :alt="title" class="viewer-img" />
-      <a :href="image.src" :download="image.fileName || ''" class="viewer-download">
+      <a
+        :href="image.src"
+        :download="image.fileName || ''"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="viewer-download"
+      >
         <i class="fa-solid fa-download" aria-hidden="true"></i> Download
       </a>
     </div>
