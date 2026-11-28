@@ -1,193 +1,121 @@
 <template>
-  <div class="login-container">
-    <h2>Login</h2>
-    <p>Hey, enter your details to log in to your account</p>
-
-    <form @submit.prevent="handleLogin">
-      <div class="input-group">
-        <i class="fas fa-user"></i>
-        <input
-          type="text"
-          placeholder="Username or email"
-          aria-label="Username or email"
+  <AuthCard
+    title="Welcome back"
+    subtitle="Log in with your username or email."
+    :error="formError"
+  >
+    <form class="auth-form" novalidate @submit.prevent="handleLogin">
+      <fieldset :disabled="loading">
+        <AuthField
+          id="login-identifier"
+          ref="identifier"
           v-model="identifier"
+          label="Username or email"
           autocomplete="username"
           autocapitalize="none"
           spellcheck="false"
-          required
+          :error="errors.identifier"
+          autofocus
+          @input="revalidate('identifier')"
         />
-      </div>
-
-      <div class="input-group">
-        <i class="fas fa-lock"></i>
-        <input
-          :type="showPassword ? 'text' : 'password'"
-          placeholder="Enter your password"
-          aria-label="Password"
+        <PasswordField
+          id="login-password"
+          ref="loginPassword"
           v-model="password"
+          label="Password"
           autocomplete="current-password"
-          required
+          :error="errors.loginPassword"
+          @input="revalidate('loginPassword')"
         />
-        <button
-          type="button"
-          class="show-password"
-          :aria-label="showPassword ? 'Hide password' : 'Show password'"
-          @click="showPassword = !showPassword"
-        >
-          <i :class="showPassword ? 'fas fa-eye-slash' : 'fas fa-eye'"></i>
+        <button type="submit" class="auth-submit">
+          {{ loading ? "Logging in…" : "Log in" }}
         </button>
-      </div>
-
-      <button type="submit" class="submit-btn" :disabled="loading">
-        {{ loading ? "Logging in..." : "Log In" }}
-      </button>
+      </fieldset>
     </form>
 
-    <p class="signup-text">
-      Don’t have an account?
-      <router-link to="/register">Sign up now</router-link>
-    </p>
-  </div>
+    <template #footer>
+      New to Leider chats?
+      <router-link :to="registerLink">Create an account</router-link>
+    </template>
+  </AuthCard>
 </template>
 
 <script>
-import { loginUser } from "@/api/AuthService";
-import { fetchUserData } from "@/api/PersonalService";
-import Swal from "sweetalert2";
+import AuthCard from "@/components/auth/AuthCard.vue";
+import AuthField from "@/components/auth/AuthField.vue";
+import PasswordField from "@/components/auth/PasswordField.vue";
+import { loginUser, apiErrorMessage } from "@/api/AuthService";
+import { fieldError, formErrors, isEmpty } from "@/auth/validation";
+import { safeRedirect } from "@/auth/redirect";
+import { startSession } from "@/auth/session";
+
+const FIELDS = ["identifier", "loginPassword"];
 
 export default {
   name: "logIn",
+  components: { AuthCard, AuthField, PasswordField },
   data() {
     return {
       identifier: "",
       password: "",
-      showPassword: false,
+      errors: {},
+      formError: "",
       loading: false,
     };
   },
+  computed: {
+    values() {
+      return { identifier: this.identifier, loginPassword: this.password };
+    },
+    registerLink() {
+      const { redirect } = this.$route.query;
+      return redirect ? { path: "/register", query: { redirect } } : { path: "/register" };
+    },
+  },
   methods: {
+    // Once a field shows an error, clear it as soon as the value is valid.
+    revalidate(field) {
+      if (!this.errors[field]) return;
+      const message = fieldError(field, this.values[field]);
+      if (message) {
+        this.errors = { ...this.errors, [field]: message };
+      } else {
+        const rest = { ...this.errors };
+        delete rest[field];
+        this.errors = rest;
+      }
+    },
     async handleLogin() {
       if (this.loading) return;
-      const identifier = this.identifier.trim();
-      if (!identifier || !this.password) {
-        Swal.fire({
-          icon: "warning",
-          title: "Oops...",
-          text: "Please enter your username or email and your password.",
-        });
+      this.formError = "";
+      this.errors = formErrors(FIELDS, this.values);
+      if (!isEmpty(this.errors)) {
+        const first = FIELDS.find((f) => this.errors[f]);
+        this.$refs[first].focus();
         return;
       }
 
       this.loading = true;
       try {
-        const result = await loginUser({ identifier, password: this.password });
-        localStorage.setItem("token", result.token);
-
-        let connectedUser;
-        try {
-          connectedUser = await fetchUserData();
-        } catch (error) {
-          // Don't leave a token behind for a login that didn't finish.
-          localStorage.removeItem("token");
-          throw new Error("Logged in, but couldn't load your account. Please try again.");
-        }
-        this.$store.dispatch("setConnectedUser", connectedUser.data);
-
-        this.$toast.success(`Welcome back, ${connectedUser.data.username}`);
-
-        this.$store.dispatch("socket/initializeSocket");
-
-        this.$router.push("/chatrooms");
-      } catch (error) {
-        Swal.fire({
-          icon: "error",
-          title: "Login failed",
-          text: error.message,
+        const { token } = await loginUser({
+          identifier: this.identifier.trim(),
+          password: this.password,
         });
-      } finally {
+        const user = await startSession(token);
+        this.$toast.success(`Welcome back, ${user.username}`);
+        await this.$router
+          .replace(safeRedirect(this.$route.query.redirect))
+          .catch(() => {});
+        // Normally unmounted by now; re-enable if the navigation was aborted.
         this.loading = false;
+      } catch (error) {
+        this.formError = apiErrorMessage(error);
+        this.password = "";
+        this.loading = false;
+        await this.$nextTick();
+        this.$refs.loginPassword.focus();
       }
     },
   },
 };
 </script>
-
-<!-- Styling -->
-<style scoped>
-.login-container {
-  max-width: 600px;
-  margin: 0 auto;
-  padding: 40px;
-  border-radius: 10px;
-  text-align: center;
-}
-h2 {
-  color: var(--ink);
-  font-size: 52px;
-  margin-bottom: 10px;
-}
-p {
-  color: var(--muted);
-  margin-bottom: 30px;
-}
-.input-group {
-  position: relative;
-  margin-bottom: 20px;
-}
-.input-group i {
-  position: absolute;
-  left: 10px;
-  top: 50%;
-  transform: translateY(-50%);
-  color: var(--muted);
-}
-input {
-  width: 100%;
-  padding: 10px 40px 10px 35px;
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  font-size: 16px;
-  outline: none;
-}
-.show-password {
-  position: absolute;
-  right: 6px;
-  top: 50%;
-  transform: translateY(-50%);
-  background: transparent;
-  border: none;
-  color: var(--muted);
-  cursor: pointer;
-  padding: 6px;
-}
-.show-password i {
-  position: static;
-  transform: none;
-}
-.submit-btn {
-  width: 100%;
-  padding: 12px;
-  font-size: 16px;
-  color: var(--on-brand);
-  background-color: var(--brand-strong);
-  border: none;
-  border-radius: 5px;
-  cursor: pointer;
-  transition: background-color 0.3s;
-}
-.submit-btn:hover:not(:disabled) {
-  background-color: var(--brand-hover);
-}
-.submit-btn:disabled {
-  opacity: 0.7;
-  cursor: default;
-}
-.signup-text {
-  margin-top: 20px;
-  color: var(--muted);
-}
-.signup-text a {
-  color: var(--brand-text);
-  text-decoration: none;
-}
-</style>
