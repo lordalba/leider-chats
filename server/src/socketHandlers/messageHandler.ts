@@ -48,7 +48,12 @@ const messageHandler = (io: Server, socket: Socket) => {
 
       io.to(chatRoomId).emit("newMessage", messageToSend);
 
-      await handleUpdatingAllOnlineUsers(chatRoomId, senderId, io);
+      await handleUpdatingAllOnlineUsers(chatRoomId, senderId, io, {
+        content: messageToSend.content ?? null,
+        type: messageToSend.type,
+        senderName: (messageToSend.senderId as any)?.username ?? "",
+        timestamp: messageToSend.timestamp,
+      });
     }
   });
 
@@ -66,7 +71,8 @@ const messageHandler = (io: Server, socket: Socket) => {
 const handleUpdatingAllOnlineUsers = async (
   chatroomId: string,
   senderId: string,
-  io: Server
+  io: Server,
+  lastMessage: unknown
 ) => {
   const allChatroomUsers = await ChatRoom.findById(chatroomId);
 
@@ -83,6 +89,7 @@ const handleUpdatingAllOnlineUsers = async (
             io.to(socketId).emit("newChatMessage", {
               chatRoomId: chatroomId,
               senderId,
+              lastMessage,
             });
           });
         }

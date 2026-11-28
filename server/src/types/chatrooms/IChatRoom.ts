@@ -1,12 +1,22 @@
 import mongoose, { Document } from "mongoose";
 
+export type MessageType =
+  | "text"
+  | "voice"
+  | "image"
+  | "location"
+  | "file"
+  | "system";
+
 export default interface IChatRoom extends Document {
   participants: mongoose.Types.ObjectId[];
   name: string;
   imageUrl: string;
   isGroupChat: boolean;
   lastMessage: {
-    content: string;
+    content: string | null;
+    type: MessageType;
+    senderName: string;
     timestamp: Date;
   };
   admins: mongoose.Types.ObjectId[];

@@ -147,11 +147,19 @@ export const saveChatMessage = async (
 
   await message.save();
 
+  const populated = await message.populate("senderId", "username profilePictureUrl");
+  const sender = populated.senderId as unknown as { username?: string };
+
   await ChatRoom.findByIdAndUpdate(chatRoomId, {
-    lastMessage: { content, timestamp: message.timestamp },
+    lastMessage: {
+      content: content ?? null,
+      type: message.type,
+      senderName: sender?.username ?? "",
+      timestamp: message.timestamp,
+    },
   });
 
-  return message.populate("senderId", "username profilePictureUrl");
+  return populated;
 };
 
 export const fetchUnreadMessagesCount = async (

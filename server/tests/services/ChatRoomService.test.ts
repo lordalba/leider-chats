@@ -75,4 +75,14 @@ describe("saveChatMessage", () => {
     const room = await ChatRoom.findById(chat._id);
     expect(room!.lastMessage!.content).toBe("hello");
   });
+
+  it("stores type and senderName in lastMessage for an image", async () => {
+    const a = await makeUser("alice");
+    const chat = await makeChat([a], [a]);
+    await saveChatMessage(chat._id as any, a._id as any, "", "image", "p.png", "/u/p.png");
+    const room = await ChatRoom.findById(chat._id);
+    expect(room!.lastMessage!.type).toBe("image");
+    expect(room!.lastMessage!.senderName).toBe("alice");
+    expect(room!.lastMessage!.timestamp).toBeInstanceOf(Date);
+  });
 });

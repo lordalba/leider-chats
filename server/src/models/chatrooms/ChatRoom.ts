@@ -12,7 +12,13 @@ const chatRoomSchema = new Schema<IChatRoom>(
       },
     ],
     lastMessage: {
-      content: { type: String },
+      content: { type: String, default: null },
+      type: {
+        type: String,
+        enum: ["text", "voice", "image", "location", "file", "system"],
+        default: "text",
+      },
+      senderName: { type: String },
       timestamp: { type: Date },
     },
     imageUrl: {
