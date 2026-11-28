@@ -11,6 +11,10 @@ const serverRequire = createRequire(path.join(__dirname, "..", "..", "..", "serv
 const { io } = serverRequire("socket.io-client");
 
 const API_URL = process.env.API_URL || "http://localhost:3000";
+if (!["localhost", "127.0.0.1"].includes(new URL(API_URL).hostname)) {
+  console.error(`Refusing to send to a non-local API (${new URL(API_URL).hostname}).`);
+  process.exit(1);
+}
 const [who, chatId, ...rest] = process.argv.slice(2);
 const text = rest.join(" ");
 if (!["alice", "bob"].includes(who) || !chatId || !text) {

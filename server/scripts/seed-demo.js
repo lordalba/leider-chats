@@ -17,7 +17,7 @@ const MONGO_URI = process.env.MONGO_URI || "mongodb://127.0.0.1:27017/leider-cha
 const API_URL = process.env.API_URL || "http://localhost:3000";
 const PASSWORD = "Passw0rd!";
 const CHAT_NAME = "Road trip crew";
-const LONG_NAME = "Weekly sync: planning, retrospectives, snacks, and the rest of the long name";
+const LONG_NAME = "Weekly sync: planning, retrospectives, snacks and the rest of the very long name";
 const MEDIA_DIR = path.join(__dirname, "..", "uploads", "chatrooms", "media");
 const OUT = path.join(__dirname, "..", "..", "client", "scripts", "ui-shots", "demo.json");
 
