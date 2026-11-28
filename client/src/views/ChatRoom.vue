@@ -28,6 +28,7 @@
         :chatroom-id="selectedChatroomId"
         :participant-count="participantCount"
         :is-group-chat="isSelectedChatroomGroupChat"
+        :can-post="canPostInSelectedChatroom"
         @edit-message="editingMessage = $event"
         @message-deleted="onMessageDeleted"
       />
@@ -118,6 +119,10 @@ export default {
     this.openFromRoute();
   },
   watch: {
+    // Admin-only mode switched on (or admin removed) mid-edit: leave edit mode.
+    canPostInSelectedChatroom(canPost) {
+      if (!canPost) this.editingMessage = null;
+    },
     selectedChatroomId(next, prev) {
       this.editingMessage = null;
       this.isSidebarOpen = false;
@@ -352,6 +357,10 @@ export default {
       return this.selectedChatroom?.admins.includes(
         this.$store.state.connectedUser._id
       );
+    },
+    // Same rule as ChatInput's canUserSendMessage and the server's canSendMessage.
+    canPostInSelectedChatroom() {
+      return !this.selectedChatroom?.adminPermissions || !!this.isConnectedUserAdminInSelectedChatroom;
     },
     isSelectedChatroomGroupChat() {
       const chatroom = this.selectedChatroom;

@@ -6,6 +6,7 @@ import chatRoomHandler from "../../src/socketHandlers/chatRoomHandler";
 import messageHandler from "../../src/socketHandlers/messageHandler";
 import connectionHandler from "../../src/socketHandlers/connectionHandler";
 import Message from "../../src/models/chatrooms/Message";
+import ChatRoom from "../../src/models/chatrooms/ChatRoom";
 import { fetchChatMessages } from "../../src/services/ChatRoomService";
 import IUser from "../../src/types/IUser";
 
@@ -193,5 +194,41 @@ describe("deleteMessage", () => {
     expect(m.mediaUrl).toBeNull();
     expect(m.fileName).toBeNull();
     expect(m.deletedAt).toBeTruthy();
+  });
+});
+
+describe("membership and admin-only rules", () => {
+  it("refuses edit and delete from a user removed from the chat, leaving the DB unchanged", async () => {
+    const { a, b, chat, id, msgId } = await setup();
+    const { sa } = await joinBoth(a, b, id);
+    await ChatRoom.updateOne({ _id: chat._id }, { $pull: { participants: a._id, admins: a._id } });
+    expect(await ack(sa, "editMessage", msgId, "rewrite")).toEqual({ ok: false, error: "forbidden" });
+    expect(await ack(sa, "deleteMessage", msgId)).toEqual({ ok: false, error: "forbidden" });
+    const stored = await Message.findById(msgId);
+    expect(stored!.content).toBe("hello");
+    expect(stored!.editedAt).toBeFalsy();
+    expect(stored!.deletedAt).toBeFalsy();
+  });
+
+  it("in an admin-only chat a non-admin can't edit but can delete their own message", async () => {
+    const { a, b, chat, id } = await setup();
+    const own = await Message.create({ chatRoomId: chat._id, senderId: b._id, content: "mine", type: "text" });
+    await ChatRoom.updateOne({ _id: chat._id }, { adminPermissions: true });
+    const { sb } = await joinBoth(a, b, id);
+    expect(await ack(sb, "editMessage", String(own._id), "changed")).toEqual({
+      ok: false,
+      error: "forbidden",
+    });
+    expect((await Message.findById(own._id))!.content).toBe("mine");
+    expect((await ack(sb, "deleteMessage", String(own._id))).ok).toBe(true);
+  });
+
+  it("in an admin-only chat an admin can edit", async () => {
+    const { a, b, chat, id, msgId } = await setup();
+    await ChatRoom.updateOne({ _id: chat._id }, { adminPermissions: true });
+    const { sa } = await joinBoth(a, b, id);
+    const res = await ack(sa, "editMessage", msgId, "admin edit");
+    expect(res.ok).toBe(true);
+    expect(res.data.content).toBe("admin edit");
   });
 });

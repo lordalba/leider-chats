@@ -144,6 +144,11 @@ export default {
       type: Boolean,
       default: false,
     },
+    // Whether I may post in this chat; editing counts as posting.
+    canPost: {
+      type: Boolean,
+      default: true,
+    },
   },
   data() {
     return {
@@ -174,7 +179,7 @@ export default {
       return !!this.message.editedAt && !this.deleted;
     },
     editable() {
-      return this.row.mine && canEdit(this.message, this.myId);
+      return this.canPost && this.row.mine && canEdit(this.message, this.myId);
     },
     deletable() {
       return this.row.mine && canDelete(this.message, this.myId);

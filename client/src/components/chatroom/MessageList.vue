@@ -29,6 +29,7 @@
           :row="row"
           :participant-count="participantCount"
           :is-group-chat="isGroupChat"
+          :can-post="canPost"
           @copy="copyText"
           @edit="$emit('edit-message', $event)"
           @delete="deleteMessage"
@@ -87,6 +88,11 @@ export default {
     participantCount: {
       type: Number,
       default: 0,
+    },
+    // False in admin-only chats for non-admins: no editing there.
+    canPost: {
+      type: Boolean,
+      default: true,
     },
   },
   data() {

@@ -5,7 +5,11 @@ import { usersInChatRooms } from "./chatRoomHandler";
 import { OnlineUserService } from "../services/OnlineUserService";
 import ChatRoom from "../models/chatrooms/ChatRoom";
 import Message from "../models/chatrooms/Message";
-import { canSendMessage, refuseUnauthenticated } from "./chatAuth";
+import {
+  canSendMessage,
+  isAuthenticatedChatParticipant,
+  refuseUnauthenticated,
+} from "./chatAuth";
 
 const CLIENT_MESSAGE_TYPES: unknown[] = ["text", "voice", "image", "location", "file"];
 export const MAX_MESSAGE_LENGTH = 4000;
@@ -98,6 +102,12 @@ const messageHandler = (io: Server, socket: Socket) => {
     try {
       const message = await loadOwnMessage(socket, "editMessage", messageId, reply);
       if (!message) return;
+      // Editing is posting: a current participant, and an admin in admin-only chats.
+      if (!(await canSendMessage(socket, message.chatRoomId))) {
+        console.warn(`editMessage refused for socket ${socket.id}: not allowed to post in this chat`);
+        reply({ ok: false, error: "forbidden" });
+        return;
+      }
       if (message.type !== ("text" as unknown) || message.deletedAt) {
         reply({ ok: false, error: "forbidden" });
         return;
@@ -123,6 +133,12 @@ const messageHandler = (io: Server, socket: Socket) => {
     try {
       const message = await loadOwnMessage(socket, "deleteMessage", messageId, reply);
       if (!message) return;
+      // Only current participants; admin-only mode doesn't block deleting your own message.
+      if (!(await isAuthenticatedChatParticipant(socket, message.chatRoomId))) {
+        console.warn(`deleteMessage refused for socket ${socket.id}: not a participant`);
+        reply({ ok: false, error: "forbidden" });
+        return;
+      }
       if (!message.deletedAt) {
         message.deletedAt = new Date();
         message.set({ content: null, mediaUrl: null, fileName: null });
