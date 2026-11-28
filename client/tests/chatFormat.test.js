@@ -1,0 +1,47 @@
+import { describe, it, expect } from "vitest";
+import { dayLabel, listTime, linkify } from "../src/chat/format";
+
+const now = new Date("2026-11-28T12:00:00");
+
+describe("dayLabel", () => {
+  it("Today", () => expect(dayLabel(new Date("2026-11-28T00:01:00"), now)).toBe("Today"));
+  it("Yesterday", () => expect(dayLabel(new Date("2026-11-27T23:59:00"), now)).toBe("Yesterday"));
+  it("weekday within last 6 days", () => {
+    expect(dayLabel(new Date("2026-11-23T10:00:00"), now)).toBe("Monday");
+    expect(dayLabel(new Date("2026-11-22T10:00:00"), now)).toBe("Sunday");
+  });
+  it("full date beyond 6 days", () => {
+    expect(dayLabel(new Date("2026-11-21T10:00:00"), now)).toBe("21 Nov 2026");
+    expect(dayLabel(new Date("2026-10-12T10:00:00"), now)).toBe("12 Oct 2026");
+  });
+});
+
+describe("listTime", () => {
+  it("time today", () => expect(listTime(new Date("2026-11-28T14:05:00"), now)).toBe("14:05"));
+  it("Yesterday", () => expect(listTime(new Date("2026-11-27T09:00:00"), now)).toBe("Yesterday"));
+  it("short weekday within 6 days", () => expect(listTime(new Date("2026-11-23T09:00:00"), now)).toBe("Mon"));
+  it("dd/MM/yy otherwise", () => expect(listTime(new Date("2026-10-12T09:00:00"), now)).toBe("12/10/26"));
+});
+
+describe("linkify", () => {
+  it("keeps trailing comma out of link", () => {
+    expect(linkify("see https://x.io/a, ok")).toEqual([
+      { kind: "text", value: "see " },
+      { kind: "link", value: "https://x.io/a", href: "https://x.io/a" },
+      { kind: "text", value: ", ok" },
+    ]);
+  });
+  it("prepends https for www", () => {
+    expect(linkify("www.a.com!")).toEqual([
+      { kind: "link", value: "www.a.com", href: "https://www.a.com" },
+      { kind: "text", value: "!" },
+    ]);
+  });
+  it("strips trailing paren", () => {
+    expect(linkify("(http://a.com/x)")[1]).toEqual({ kind: "link", value: "http://a.com/x", href: "http://a.com/x" });
+  });
+  it("plain text and html stay text", () => {
+    expect(linkify("<b>hi</b>")).toEqual([{ kind: "text", value: "<b>hi</b>" }]);
+    expect(linkify("")).toEqual([]);
+  });
+});

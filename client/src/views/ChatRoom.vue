@@ -62,7 +62,7 @@ import { fetchWorkspaces } from "@/api/WorkspaceService";
 import { chatPath, resolveOpenChat } from "@/chat/chatRoute";
 import { typingLabel } from "@/chat/composer";
 import { chatPartner, chatTitle } from "@/chat/chatList";
-import { format } from "date-fns";
+import { listTime } from "@/chat/format";
 
 export default {
   name: "chatRoom",
@@ -320,7 +320,7 @@ export default {
       const partner = chatPartner(chat, this.myId);
       const seen = partner && partner.lastConnected ? new Date(partner.lastConnected) : null;
       if (!seen || isNaN(seen.getTime())) return "";
-      return `Last seen ${format(seen, "dd MMM, HH:mm")}`;
+      return "Last seen " + listTime(seen, new Date());
     },
     selectedChatroomDetails() {
       return (
