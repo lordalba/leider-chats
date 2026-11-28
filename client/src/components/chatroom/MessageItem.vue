@@ -17,42 +17,55 @@
 
           <template v-else-if="message.type === 'image'">
             <div class="media-content">
-              <img :src="message.mediaUrl" alt="Image" class="image-message" />
+              <button
+                type="button"
+                class="image-button"
+                aria-label="Open image"
+                @click="$emit('open-image', { src: message.mediaUrl, fileName: message.fileName })"
+              >
+                <img :src="message.mediaUrl" alt="Image" class="image-message" loading="lazy" />
+              </button>
             </div>
           </template>
 
           <template v-else-if="message.type === 'voice'">
             <div class="media-content">
-              <audio controls>
-                <source :src="message.mediaUrl" type="audio/mpeg" />
-                Your browser does not support the audio element.
-              </audio>
+              <audio controls preload="metadata" :src="message.mediaUrl"></audio>
             </div>
           </template>
 
           <template v-else-if="message.type === 'location'">
             <div class="media-content location-preview">
-              <div ref="mapContainer" class="map-container"></div>
+              <div v-if="coords" ref="mapContainer" class="map-container"></div>
+              <a
+                v-if="coords"
+                :href="mapsHref"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="maps-link"
+              >Open in maps</a>
+              <span v-else class="maps-unavailable">Location unavailable</span>
             </div>
           </template>
 
           <template v-else-if="message.type === 'file'">
             <div class="media-content file-message">
               <div class="file-icon">
-                <i class="fa-solid fa-file"></i>
+                <i class="fa-solid fa-file" aria-hidden="true"></i>
               </div>
               <div class="file-details">
-                <p class="file-name">{{ message.fileName }}</p>
-                <p class="file-meta">{{ getFileMeta(message.mediaUrl) }}</p>
+                <p class="file-name" :title="message.fileName">{{ shortName }}</p>
+                <p class="file-meta">{{ extension }}</p>
               </div>
               <a
                 :href="message.mediaUrl"
+                download
                 target="_blank"
                 rel="noopener noreferrer"
                 class="file-download"
-                aria-label="Download file"
+                :aria-label="'Download ' + (message.fileName || 'file')"
               >
-                <i class="fa-solid fa-download"></i>
+                <i class="fa-solid fa-download" aria-hidden="true"></i>
               </a>
             </div>
           </template>
@@ -99,7 +112,7 @@
 import { format } from "date-fns";
 import MessageDetailsModal from "./MessageDetailsModal.vue";
 import UserAvatar from "@/components/workspaces/UserAvatar.vue";
-import { linkify } from "@/chat/format";
+import { linkify, middleTruncate, fileExtension, parseLatLon } from "@/chat/format";
 import { seenState } from "@/chat/messageRows";
 import L from "leaflet";
 import markerIcon from "leaflet/dist/images/marker-icon.png";
@@ -150,13 +163,33 @@ export default {
     state() {
       return seenState(this.message, this.participantCount);
     },
+    coords() {
+      return parseLatLon(this.message.content);
+    },
+    mapsHref() {
+      const { lat, lon } = this.coords;
+      return `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=16/${lat}/${lon}`;
+    },
+    shortName() {
+      return middleTruncate(this.message.fileName, 28);
+    },
+    extension() {
+      return fileExtension(this.message.fileName);
+    },
     time() {
       return format(new Date(this.message.createdAt || this.message.timestamp), "HH:mm");
     },
   },
   mounted() {
-    if (this.message.type === "location" && this.message.content) {
+    if (this.message.type === "location" && this.coords) {
       this.renderMap();
+    }
+  },
+  beforeDestroy() {
+    if (this.resizeObserver) this.resizeObserver.disconnect();
+    if (this.map) {
+      this.map.remove();
+      this.map = null;
     }
   },
   methods: {
@@ -166,14 +199,13 @@ export default {
     },
     renderMap() {
       const mapContainer = this.$refs.mapContainer;
-      if (!mapContainer) return;
-
-      const [latitude, longitude] = this.getCoordinatesFromContent(
-        this.message.content
-      );
+      if (!mapContainer || !this.coords) return;
+      const { lat, lon } = this.coords;
 
       this.$nextTick(() => {
-        const map = L.map(mapContainer).setView([latitude, longitude], 13);
+        if (!this.$refs.mapContainer) return;
+        const map = L.map(mapContainer).setView([lat, lon], 13);
+        this.map = map;
 
         L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
           attribution:
@@ -186,25 +218,14 @@ export default {
           shadowUrl: markerShadow,
         });
 
-        L.marker([latitude, longitude]).addTo(map);
+        L.marker([lat, lon]).addTo(map);
 
-        setTimeout(() => {
-          map.invalidateSize();
-        }, 300);
+        map.invalidateSize();
+        if (typeof ResizeObserver !== "undefined") {
+          this.resizeObserver = new ResizeObserver(() => map.invalidateSize());
+          this.resizeObserver.observe(mapContainer);
+        }
       });
-    },
-    getCoordinatesFromContent(content) {
-      const coordinatesAsString = content.split(",");
-      return [
-        parseFloat(coordinatesAsString[0]),
-        parseFloat(coordinatesAsString[1]),
-      ];
-    },
-    getFileMeta(fileUrl) {
-      const parts = (fileUrl || "").split(".");
-      return parts.length > 1
-        ? parts[parts.length - 1].toUpperCase()
-        : "Unknown Type";
     },
   },
 };
@@ -349,11 +370,24 @@ export default {
   font-weight: bold;
 }
 
-.image-message {
-  max-width: 100%;
-  max-height: 300px;
-  object-fit: cover;
+.image-button {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: var(--sunken);
   border-radius: 10px;
+  overflow: hidden;
+  cursor: pointer;
+  width: min(280px, 100%);
+  aspect-ratio: 7 / 8;
+  max-height: 320px;
+}
+
+.image-message {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .media-content audio {
@@ -361,9 +395,8 @@ export default {
 }
 
 .map-container {
-  width: 100%;
-  max-width: 450px;
-  height: 250px;
+  width: min(320px, 100%);
+  aspect-ratio: 16 / 10;
   border-radius: 10px;
   overflow: hidden;
   margin-top: 10px;
@@ -373,6 +406,17 @@ export default {
 .location-preview {
   text-align: center;
   width: 100%;
+}
+
+.maps-link {
+  display: inline-block;
+  margin-top: 4px;
+  font-size: 0.85em;
+}
+
+.maps-unavailable {
+  color: var(--muted);
+  font-size: 0.9em;
 }
 
 .file-message {
@@ -385,6 +429,7 @@ export default {
 }
 
 .file-icon {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -403,6 +448,7 @@ export default {
 }
 
 .file-name {
+  margin: 0;
   font-weight: bold;
   font-size: 14px;
   color: var(--ink);
@@ -412,6 +458,7 @@ export default {
 }
 
 .file-meta {
+  margin: 0;
   font-size: 12px;
   color: var(--muted);
 }

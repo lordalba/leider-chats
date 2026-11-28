@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { dayLabel, listTime, linkify } from "../src/chat/format";
+import { dayLabel, listTime, linkify, middleTruncate, fileExtension, parseLatLon } from "../src/chat/format";
 
 const now = new Date("2026-11-28T12:00:00");
 
@@ -58,5 +58,37 @@ describe("independent of the system clock", () => {
     expect(listTime(new Date("2030-03-15T14:05:00"), later)).toBe("14:05");
     expect(listTime(new Date("2030-03-14T14:05:00"), later)).toBe("Yesterday");
     expect(listTime(new Date("2026-11-28T10:00:00"), later)).toBe("28/11/26");
+  });
+});
+
+describe("fileExtension", () => {
+  it("uses the last dot", () => expect(fileExtension("a.b.c.tar.gz")).toBe("GZ"));
+  it("no dot gives FILE", () => expect(fileExtension("README")).toBe("FILE"));
+  it("trailing dot or empty gives FILE", () => {
+    expect(fileExtension("name.")).toBe("FILE");
+    expect(fileExtension(undefined)).toBe("FILE");
+  });
+});
+
+describe("middleTruncate", () => {
+  it("keeps short names", () => expect(middleTruncate("a.txt", 20)).toBe("a.txt"));
+  it("truncates in the middle keeping the end", () => {
+    const out = middleTruncate("a.b.c.tar.gz.very-long-name-here.tar.gz", 20);
+    expect(out.length).toBeLessThanOrEqual(20);
+    expect(out).toContain("\u2026");
+    expect(out.endsWith("tar.gz")).toBe(true);
+    expect(out.startsWith("a.b.")).toBe(true);
+  });
+  it("handles empty", () => expect(middleTruncate(undefined, 10)).toBe(""));
+});
+
+describe("parseLatLon", () => {
+  it("parses valid", () => expect(parseLatLon("32.08, 34.78")).toEqual({ lat: 32.08, lon: 34.78 }));
+  it("rejects invalid", () => {
+    expect(parseLatLon("abc")).toBeNull();
+    expect(parseLatLon("")).toBeNull();
+    expect(parseLatLon(undefined)).toBeNull();
+    expect(parseLatLon("91,0")).toBeNull();
+    expect(parseLatLon("0,181")).toBeNull();
   });
 });

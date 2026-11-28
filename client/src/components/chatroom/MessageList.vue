@@ -30,6 +30,7 @@
           :participant-count="participantCount"
           :is-group-chat="isGroupChat"
           @copy="copyText"
+          @open-image="viewerImage = $event"
         />
       </template>
       <p v-if="!messages.length && chatroomId != null && !loading" class="quiet">
@@ -50,12 +51,14 @@
       aria-live="polite"
       @click="jumpToBottom"
     >&darr; {{ newCount }} new {{ newCount === 1 ? "message" : "messages" }}</button>
+    <ImageViewer :image="viewerImage" @close="viewerImage = null" />
   </div>
 </template>
 
 <script>
 import { fetchChatMessages } from "@/api/ChatRoomService";
 import MessageItem from "./MessageItem.vue";
+import ImageViewer from "./ImageViewer.vue";
 import { workspaceMessageParts } from "@/workspaces/chatLinks";
 import { workspacePath } from "@/workspaces/workspaceRoute";
 import { listen } from "@/chat/socketListeners";
@@ -65,6 +68,7 @@ import { isNearBottom, restoredScrollTop } from "@/chat/scroll";
 export default {
   components: {
     MessageItem,
+    ImageViewer,
   },
   props: {
     chatroomId: {
@@ -87,6 +91,7 @@ export default {
       loading: false,
       loadingOlder: false,
       newCount: 0,
+      viewerImage: null,
     };
   },
   computed: {
