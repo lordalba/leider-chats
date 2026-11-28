@@ -79,8 +79,29 @@ describe("logout", () => {
   });
 
   it("handleSessionExpired collapses concurrent calls", async () => {
+    mocks.store.state.connectedUser = { _id: "u1" };
     await Promise.all([handleSessionExpired(), handleSessionExpired()]);
     expect(mocks.router.replace).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("handleSessionExpired without a session", () => {
+  it("does nothing when no user is loaded", async () => {
+    await handleSessionExpired();
+    expect(mocks.router.replace).not.toHaveBeenCalled();
+    expect(mocks.toast.error).not.toHaveBeenCalled();
+  });
+
+  it("a second 401 after logout does not run a second logout", async () => {
+    mocks.store.state.connectedUser = { _id: "u1" };
+    mocks.store.dispatch.mockImplementation((name, v) => {
+      if (name === "setConnectedUser") mocks.store.state.connectedUser = v;
+    });
+    await handleSessionExpired();
+    await handleSessionExpired();
+    expect(mocks.router.replace).toHaveBeenCalledTimes(1);
+    expect(mocks.toast.error).toHaveBeenCalledTimes(1);
+    mocks.store.dispatch.mockReset();
   });
 });
 

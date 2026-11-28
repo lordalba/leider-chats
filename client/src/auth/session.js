@@ -70,6 +70,9 @@ let handlingExpiry = false;
  * valid. Concurrent triggers collapse into one logout.
  */
 export async function handleSessionExpired() {
+  // Nothing to expire without a loaded session (a stale token on page load is
+  // cleared quietly by restoreSession; later 401s after logout are no-ops).
+  if (!store.state.connectedUser) return;
   if (handlingExpiry) return;
   handlingExpiry = true;
   try {
@@ -91,7 +94,9 @@ export function watchOtherTabs(win = window) {
     const oldUsable = hasUsableToken(event.oldValue);
     const newUsable = hasUsableToken(event.newValue);
     if (!newUsable) {
-      if (store.state.connectedUser) logout({ reason: "other-tab" });
+      if (store.state.connectedUser) {
+        logout({ reason: "other-tab" }).catch((error) => console.error("logout failed:", error));
+      }
     } else if (!oldUsable) {
       if (!store.state.connectedUser) win.location.reload();
     } else if (event.oldValue !== event.newValue) {

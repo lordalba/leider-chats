@@ -71,7 +71,7 @@ export default {
   methods: {
     ...mapActions(["setConnectedUser"]),
     disconnect() {
-      logout({ reason: "user" });
+      logout({ reason: "user" }).catch((error) => console.error("logout failed:", error));
     },
   },
 };
