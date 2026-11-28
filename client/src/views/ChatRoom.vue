@@ -5,8 +5,6 @@
       :loading="loading"
       :error="error"
       @chatroom-selected="selectChatroom"
-      @chatroom-deleted="handleChatroomDeleted"
-      @new-message="handleNewMessage"
     ></ChatsList>
     <div class="chat-main">
       <!-- Chatroom Top Bar -->
@@ -73,6 +71,7 @@ import MessageList from "@/components/chatroom/MessageList.vue";
 import ChatInput from "@/components/chatroom/ChatInput.vue";
 import { fetchChatRooms } from "@/api/ChatRoomService";
 import store from "@/store/store";
+import { listen } from "@/chat/socketListeners";
 import ChatroomSidebar from "@/components/chatroom/ChatroomSidebar.vue";
 import { fetchWorkspaces } from "@/api/WorkspaceService";
 
@@ -99,29 +98,21 @@ export default {
     };
   },
   beforeDestroy() {
-    if (this.socket) this.socket.off("chat:workspaces-changed", this.onWorkspacesChanged);
+    if (this.unlisten) this.unlisten();
   },
   async mounted() {
+    // Bind before awaiting so a quick unmount can't leave listeners behind.
+    this.unlisten = listen(this.socket, {
+      "chat:workspaces-changed": this.onWorkspacesChanged,
+      "chatroom-created": this.initializeChatrooms,
+      "update-admin-permissions": this.handleUpdatingPermissions,
+      "update-user-chat-admin": this.handleUpdatingAdminForUserInChat,
+      "remove-user-from-chat": this.handleUserChatRemoval,
+      userExitedChatroom: this.removeUserFromChat,
+      newChatMessage: this.handleNewMessage,
+      roomDeleted: this.handleChatroomDeleted,
+    });
     await this.initializeChatrooms();
-
-    if (this.socket) {
-      this.socket.on("chat:workspaces-changed", this.onWorkspacesChanged);
-      this.socket.on("chatroom-created", () => {
-        this.initializeChatrooms();
-      });
-      this.socket.on("update-admin-permissions", (data) => {
-        this.handleUpdatingPermissions(data);
-      });
-      this.socket.on("update-user-chat-admin", (data) => {
-        this.handleUpdatingAdminForUserInChat(data);
-      });
-      this.socket.on("remove-user-from-chat", (data) => {
-        this.handleUserChatRemoval(data);
-      });
-      this.socket.on("userExitedChatroom", (data) => {
-        this.removeUserFromChat(data);
-      });
-    }
   },
   methods: {
     handleUpdatingPermissions(data) {

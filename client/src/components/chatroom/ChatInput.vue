@@ -83,6 +83,7 @@
 <script>
 import { uploadMessageMedia } from "@/api/MediaService";
 import store from "@/store/store";
+import { listen } from "@/chat/socketListeners";
 import { debounce } from "lodash";
 
 export default {
@@ -112,20 +113,22 @@ export default {
     };
   },
   mounted() {
-    if (this.socket) {
-      this.socket.on("friendTyping", (message) => {
-        if (
-          message.chatroomId == this.chatroomId &&
-          message.userId !== store.state.connectedUser._id
-        ) {
-          this.isFriendTyping = true;
-          this.typingUserName = message.username;
-          this.debounceStopTyping();
-        }
-      });
-    }
+    this.unlisten = listen(this.socket, { friendTyping: this.onFriendTyping });
+  },
+  beforeDestroy() {
+    if (this.unlisten) this.unlisten();
   },
   methods: {
+    onFriendTyping(message) {
+      if (
+        message.chatroomId == this.chatroomId &&
+        message.userId !== store.state.connectedUser._id
+      ) {
+        this.isFriendTyping = true;
+        this.typingUserName = message.username;
+        this.debounceStopTyping();
+      }
+    },
     async sendLocation() {
       if (!navigator.geolocation) {
         alert("Geolocation is not supported by your browser.");

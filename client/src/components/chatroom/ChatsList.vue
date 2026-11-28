@@ -80,15 +80,6 @@ export default {
   },
   async created() {
     await this.fetchAllFriends();
-
-    if (this.socket) {
-      this.socket.on("newChatMessage", (data) => {
-        this.$emit("new-message", data);
-      });
-      this.socket.on("roomDeleted", (data) => {
-        this.$emit("chatroom-deleted", data);
-      });
-    }
   },
   mounted() {},
   computed: {

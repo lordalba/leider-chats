@@ -43,6 +43,7 @@ import MessageItem from "./MessageItem.vue";
 import { workspaceMessageParts } from "@/workspaces/chatLinks";
 import { workspacePath } from "@/workspaces/workspaceRoute";
 import store from "@/store/store";
+import { listen } from "@/chat/socketListeners";
 import { format } from "date-fns";
 // import TopChatCard from "./TopChatCard.vue";
 
@@ -94,31 +95,13 @@ export default {
     },
   },
   mounted() {
-    if (this.socket) {
-      this.socket.on("newMessage", (message) => {
-        if (message.chatRoomId === this.chatroomId) {
-          this.messages.push(message);
-          this.$nextTick(() => {
-            this.scrollToBottom();
-          });
-        }
-      });
-
-      this.socket.on("messagesMarkedAsRead", ({ chatroomId, user }) => {
-        if (this.chatroomId === chatroomId) {
-          this.messages = this.messages.map((message) => {
-            if (!message.seenBy.includes(user._id)) {
-              message.seenBy.push({
-                _id: user._id,
-                username: user.username,
-                profilePictureUrl: user.profilePictureUrl,
-              });
-            }
-            return message;
-          });
-        }
-      });
-    }
+    this.unlisten = listen(this.socket, {
+      newMessage: this.onNewMessage,
+      messagesMarkedAsRead: this.onMessagesMarkedAsRead,
+    });
+  },
+  beforeDestroy() {
+    if (this.unlisten) this.unlisten();
   },
   watch: {
     chatroomId: {
@@ -140,6 +123,28 @@ export default {
     },
   },
   methods: {
+    onNewMessage(message) {
+      if (message.chatRoomId === this.chatroomId) {
+        this.messages.push(message);
+        this.$nextTick(() => {
+          this.scrollToBottom();
+        });
+      }
+    },
+    onMessagesMarkedAsRead({ chatroomId, user }) {
+      if (this.chatroomId === chatroomId) {
+        this.messages = this.messages.map((message) => {
+          if (!message.seenBy.includes(user._id)) {
+            message.seenBy.push({
+              _id: user._id,
+              username: user.username,
+              profilePictureUrl: user.profilePictureUrl,
+            });
+          }
+          return message;
+        });
+      }
+    },
     // A "created the workspace" message links its name to the workspace.
     // Older messages (no workspaceId) stay plain text.
     workspaceLink(message) {
