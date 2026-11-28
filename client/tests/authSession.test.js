@@ -1,0 +1,141 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  store: {
+    state: { connectedUser: null },
+    dispatch: vi.fn(),
+    commit: vi.fn(),
+    getters: { "socket/socket": null },
+  },
+  router: { replace: vi.fn(() => Promise.resolve()), currentRoute: { fullPath: "/", path: "/" } },
+  toast: { error: vi.fn(), info: vi.fn() },
+}));
+
+vi.mock("@/store/store", () => ({ default: mocks.store }));
+vi.mock("@/router.js", () => ({ default: mocks.router }));
+vi.mock("@/api/PersonalService", () => ({ fetchUserData: vi.fn() }));
+vi.mock("vue", () => ({ default: { $toast: mocks.toast } }));
+
+import { startSession, logout, watchOtherTabs, handleSessionExpired } from "../src/auth/session";
+import { SESSION_EXPIRED_MESSAGE } from "../src/workspaces/taskBoard";
+
+let storage;
+const calls = [];
+beforeEach(() => {
+  storage = {};
+  vi.stubGlobal("localStorage", {
+    getItem: (k) => (k in storage ? storage[k] : null),
+    setItem: (k, v) => { storage[k] = String(v); },
+    removeItem: (k) => { delete storage[k]; },
+  });
+  vi.clearAllMocks();
+  mocks.store.state.connectedUser = null;
+  mocks.router.currentRoute = { fullPath: "/", path: "/" };
+  calls.length = 0;
+});
+
+describe("startSession", () => {
+  it("stores the token, sets the user, then initializes the socket", async () => {
+    mocks.store.dispatch.mockImplementation((name) => { calls.push(name); });
+    const fetchUser = vi.fn().mockResolvedValue({ data: { _id: "u1" } });
+    const user = await startSession("a.b.c", { fetchUser });
+    expect(storage.token).toBe("a.b.c");
+    expect(user).toEqual({ _id: "u1" });
+    expect(calls).toEqual(["setConnectedUser", "socket/initializeSocket"]);
+    expect(mocks.store.dispatch).toHaveBeenCalledWith("setConnectedUser", { _id: "u1" });
+  });
+
+  it("removes the token and throws the server message when the fetch fails", async () => {
+    const fetchUser = vi.fn().mockRejectedValue({ response: { data: { message: "Nope" } } });
+    await expect(startSession("a.b.c", { fetchUser })).rejects.toThrow("Nope");
+    expect(storage.token).toBeUndefined();
+    expect(mocks.store.dispatch).not.toHaveBeenCalledWith("socket/initializeSocket");
+  });
+});
+
+describe("logout", () => {
+  it("expired: replaces to login with the redirect and shows the expiry toast", async () => {
+    mocks.router.currentRoute = { fullPath: "/workspaces/1", path: "/workspaces/1" };
+    storage.token = "a.b.c";
+    await logout({ reason: "expired" });
+    expect(storage.token).toBeUndefined();
+    expect(mocks.router.replace).toHaveBeenCalledWith({
+      path: "/login",
+      query: { redirect: "/workspaces/1" },
+    });
+    expect(mocks.toast.error).toHaveBeenCalledWith(SESSION_EXPIRED_MESSAGE);
+  });
+
+  it("user: goes to /login with the logged-out toast", async () => {
+    await logout({ reason: "user" });
+    expect(mocks.router.replace).toHaveBeenCalledWith("/login");
+    expect(mocks.toast.info).toHaveBeenCalledWith("You're logged out.");
+  });
+
+  it("other-tab: goes to /login with the other-tab toast", async () => {
+    await logout({ reason: "other-tab" });
+    expect(mocks.router.replace).toHaveBeenCalledWith("/login");
+    expect(mocks.toast.info).toHaveBeenCalledWith("You logged out in another tab.");
+  });
+
+  it("handleSessionExpired collapses concurrent calls", async () => {
+    await Promise.all([handleSessionExpired(), handleSessionExpired()]);
+    expect(mocks.router.replace).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("watchOtherTabs", () => {
+  function fakeWin() {
+    const win = { addEventListener: vi.fn(), removeEventListener: vi.fn(), location: { reload: vi.fn() } };
+    const stop = watchOtherTabs(win);
+    return { win, stop, fire: (e) => win.addEventListener.mock.calls[0][1](e) };
+  }
+
+  it("logs out (other-tab) when the token is removed and a user is loaded", async () => {
+    mocks.store.state.connectedUser = { _id: "u1" };
+    const { fire, win } = fakeWin();
+    fire({ key: "token", oldValue: "a.b.c", newValue: null });
+    await vi.waitFor(() => expect(mocks.router.replace).toHaveBeenCalledWith("/login"));
+    expect(mocks.toast.info).toHaveBeenCalledWith("You logged out in another tab.");
+    expect(win.location.reload).not.toHaveBeenCalled();
+  });
+
+  it("ignores token removal when no user is loaded", () => {
+    const { fire } = fakeWin();
+    fire({ key: "token", oldValue: "a.b.c", newValue: null });
+    expect(mocks.router.replace).not.toHaveBeenCalled();
+  });
+
+  it.each([null, "", "null"])("reloads on login in another tab (old=%j) when logged out", (old) => {
+    const { fire, win } = fakeWin();
+    fire({ key: "token", oldValue: old, newValue: "a.b.c" });
+    expect(win.location.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not reload on a fresh login when this tab has a user", () => {
+    mocks.store.state.connectedUser = { _id: "u1" };
+    const { fire, win } = fakeWin();
+    fire({ key: "token", oldValue: null, newValue: "a.b.c" });
+    expect(win.location.reload).not.toHaveBeenCalled();
+  });
+
+  it("reloads when the token changes to a different one", () => {
+    mocks.store.state.connectedUser = { _id: "u1" };
+    const { fire, win } = fakeWin();
+    fire({ key: "token", oldValue: "a.b.c", newValue: "d.e.f" });
+    expect(win.location.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores other keys", () => {
+    const { fire, win } = fakeWin();
+    fire({ key: "theme", oldValue: null, newValue: "dark" });
+    expect(win.location.reload).not.toHaveBeenCalled();
+    expect(mocks.router.replace).not.toHaveBeenCalled();
+  });
+
+  it("returns an unsubscribe function", () => {
+    const { win, stop } = fakeWin();
+    stop();
+    expect(win.removeEventListener).toHaveBeenCalledWith("storage", win.addEventListener.mock.calls[0][1]);
+  });
+});

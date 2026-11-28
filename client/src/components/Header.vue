@@ -41,7 +41,7 @@
 
 <script>
 import { mapActions } from "vuex";
-import { clearSession } from "@/auth/session";
+import { logout } from "@/auth/session";
 
 export default {
   name: "HeaderComponent",
@@ -71,10 +71,7 @@ export default {
   methods: {
     ...mapActions(["setConnectedUser"]),
     disconnect() {
-      clearSession();
-
-      this.$router.push("/login").catch(() => {});
-      this.$toast.info("You're logged out");
+      logout({ reason: "user" });
     },
   },
 };
