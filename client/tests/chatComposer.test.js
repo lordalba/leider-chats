@@ -4,6 +4,7 @@ import {
   shouldEmitTyping,
   typingLabel,
   canSend,
+  isSendKey,
   TYPING_TTL_MS,
 } from "../src/chat/composer";
 
@@ -41,4 +42,16 @@ describe("canSend", () => {
     expect(canSend("", true)).toBe(true);
   });
   it("exports the typing ttl", () => expect(TYPING_TTL_MS).toBe(3000));
+});
+
+describe("isSendKey", () => {
+  const ev = (o) => ({ key: "Enter", shiftKey: false, isComposing: false, keyCode: 13, ...o });
+  it("accepts plain Enter only", () => {
+    expect(isSendKey(ev({}))).toBe(true);
+    expect(isSendKey(ev({ shiftKey: true }))).toBe(false);
+    expect(isSendKey(ev({ ctrlKey: true }))).toBe(false);
+    expect(isSendKey(ev({ isComposing: true }))).toBe(false);
+    expect(isSendKey(ev({ keyCode: 229 }))).toBe(false);
+    expect(isSendKey(ev({ key: "a" }))).toBe(false);
+  });
 });

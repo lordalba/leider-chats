@@ -21,3 +21,10 @@ export function typingLabel(names) {
 export function canSend(text, hasFile) {
   return String(text || "").trim() !== "" || !!hasFile;
 }
+
+// True only for a plain Enter that is not confirming an IME composition.
+export function isSendKey(e) {
+  if (!e || e.key !== "Enter") return false;
+  if (e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return false;
+  return !e.isComposing && e.keyCode !== 229;
+}

@@ -37,7 +37,7 @@
         aria-label="Message"
         v-model="messageText"
         @input="onInput"
-        @keydown.enter.exact.prevent="sendMessage"
+        @keydown.enter="onEnter"
       ></textarea>
       <button
         type="button"
@@ -99,6 +99,7 @@ import {
   messageTypeForFile,
   shouldEmitTyping,
   canSend,
+  isSendKey,
   TYPING_TTL_MS,
 } from "@/chat/composer";
 
@@ -157,6 +158,11 @@ export default {
         "typing-names",
         Object.values(this.typers).map((t) => t.name)
       );
+    },
+    onEnter(e) {
+      if (!isSendKey(e)) return;
+      e.preventDefault();
+      this.sendMessage();
     },
     onInput() {
       this.autoGrow();
