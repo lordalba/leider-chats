@@ -77,3 +77,14 @@ describe("markSeen", () => {
     expect(once[2].seenBy).toEqual([{ _id: "me" }]);
   });
 });
+
+describe("buildRows with a now unrelated to the system clock", () => {
+  it("labels days relative to the passed now", () => {
+    const later = new Date("2030-03-15T12:00:00");
+    const rows = buildRows(
+      [msg("a", "u1", "2030-03-14T10:00:00"), msg("b", "u1", "2030-03-15T10:00:00")],
+      { myId: "me", now: later }
+    );
+    expect(rows.filter((r) => r.kind === "day").map((r) => r.label)).toEqual(["Yesterday", "Today"]);
+  });
+});

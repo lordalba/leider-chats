@@ -45,3 +45,18 @@ describe("linkify", () => {
     expect(linkify("")).toEqual([]);
   });
 });
+
+describe("independent of the system clock", () => {
+  const later = new Date("2030-03-15T12:00:00");
+  it("dayLabel uses the passed now", () => {
+    expect(dayLabel(new Date("2030-03-15T01:00:00"), later)).toBe("Today");
+    expect(dayLabel(new Date("2030-03-14T23:00:00"), later)).toBe("Yesterday");
+    expect(dayLabel(new Date("2030-03-11T10:00:00"), later)).toBe("Monday");
+    expect(dayLabel(new Date("2026-11-28T10:00:00"), later)).toBe("28 Nov 2026");
+  });
+  it("listTime uses the passed now", () => {
+    expect(listTime(new Date("2030-03-15T14:05:00"), later)).toBe("14:05");
+    expect(listTime(new Date("2030-03-14T14:05:00"), later)).toBe("Yesterday");
+    expect(listTime(new Date("2026-11-28T10:00:00"), later)).toBe("28/11/26");
+  });
+});

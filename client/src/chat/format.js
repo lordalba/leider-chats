@@ -1,16 +1,16 @@
-import { differenceInCalendarDays, format, isToday, isYesterday } from "date-fns";
+import { differenceInCalendarDays, format } from "date-fns";
 
 export function dayLabel(date, now) {
-  if (isToday(date)) return "Today";
-  if (isYesterday(date)) return "Yesterday";
   const diff = differenceInCalendarDays(now, date);
+  if (diff === 0) return "Today";
+  if (diff === 1) return "Yesterday";
   if (diff >= 2 && diff <= 6) return format(date, "EEEE");
   return format(date, "d MMM yyyy");
 }
 
 export function listTime(date, now) {
-  if (differenceInCalendarDays(now, date) === 0) return format(date, "HH:mm");
   const diff = differenceInCalendarDays(now, date);
+  if (diff === 0) return format(date, "HH:mm");
   if (diff === 1) return "Yesterday";
   if (diff >= 2 && diff <= 6) return format(date, "EEE");
   return format(date, "dd/MM/yy");
