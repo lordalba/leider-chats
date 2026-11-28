@@ -1,29 +1,27 @@
 <template>
   <div ref="messageContainer" class="message-list">
-    <div v-for="message in messagesWithDates" :key="message.id">
-      <div class="date-separator-wrapper">
-        <div v-if="message.isDate" class="date-separator">
-          {{ message.date }}
-        </div>
-        <div v-else-if="message.type === 'system' && message.chatRoomId === chatroomId" class="system-message">
-          <template v-if="workspaceLink(message)">
-            {{ workspaceLink(message).before }}<router-link
-              :to="workspaceLink(message).to"
+    <template v-for="row in rows">
+      <div v-if="row.kind === 'day'" :key="row.key" class="center-row">
+        <span class="day-chip">{{ row.label }}</span>
+      </div>
+      <div v-else-if="row.kind === 'system'" :key="row.key" class="center-row">
+        <span class="system-chip">
+          <template v-if="workspaceLink(row.message)">{{ workspaceLink(row.message).before }}<router-link
+              :to="workspaceLink(row.message).to"
               class="system-message-link"
-            >{{ workspaceLink(message).name }}</router-link>{{ workspaceLink(message).after }}
-          </template>
-          <template v-else>{{ message.content }}</template>
-        </div>
+            >{{ workspaceLink(row.message).name }}</router-link>{{ workspaceLink(row.message).after }}</template>
+          <template v-else>{{ row.message.content }}</template>
+        </span>
       </div>
       <MessageItem
-        v-if="!message.isDate && message.type !== 'system'"
-        :key="message.id"
-        :message="message"
-        :participantsAmount="participantsAmount"
-        :isGroupChat="isGroupChat"
-        :isOwnMessage="isOwnMessage(message)"
+        v-else
+        :key="row.key"
+        :row="row"
+        :participant-count="participantCount"
+        :is-group-chat="isGroupChat"
+        @copy="copyText"
       />
-    </div>
+    </template>
     <p v-if="!messages.length && chatroomId != null" class="quiet">
       Pretty quiet here.. Write a message to your friend to lighten up the
       conversation.
@@ -42,28 +40,25 @@ import { fetchChatMessages } from "@/api/ChatRoomService";
 import MessageItem from "./MessageItem.vue";
 import { workspaceMessageParts } from "@/workspaces/chatLinks";
 import { workspacePath } from "@/workspaces/workspaceRoute";
-import store from "@/store/store";
 import { listen } from "@/chat/socketListeners";
-import { format } from "date-fns";
-// import TopChatCard from "./TopChatCard.vue";
+import { buildRows, markSeen } from "@/chat/messageRows";
 
 export default {
   components: {
     MessageItem,
-    // TopChatCard
   },
   props: {
     chatroomId: {
       type: String,
-      required: true,
+      default: null,
     },
     isGroupChat: {
       type: Boolean,
-      required: false,
+      default: false,
     },
-    participantsAmount: {
+    participantCount: {
       type: Number,
-      required: false,
+      default: 0,
     },
   },
   data() {
@@ -73,22 +68,12 @@ export default {
     };
   },
   computed: {
-    messagesWithDates() {
-      const groupedMessages = [];
-      let lastDate = null;
-
-      this.messages.forEach((message) => {
-        const messageDate = format(new Date(message.createdAt), "dd MMM yyyy");
-
-        if (messageDate !== lastDate) {
-          groupedMessages.push({ isDate: true, date: messageDate });
-          lastDate = messageDate;
-        }
-
-        groupedMessages.push(message);
+    rows() {
+      return buildRows(this.messages, {
+        myId: this.$store.state.connectedUser && this.$store.state.connectedUser._id,
+        now: new Date(),
+        groupGapMs: 300000,
       });
-
-      return groupedMessages;
     },
     socket() {
       return this.$store.getters["socket/socket"];
@@ -114,18 +99,11 @@ export default {
         await this.loadMessages(newChatroomId);
       },
     },
-    participantsAmount: {
-      immediate: true,
-    },
-    isGroupChat: {
-      immediate: true,
-      async handler() {},
-    },
   },
   methods: {
     onNewMessage(message) {
       if (message.chatRoomId === this.chatroomId) {
-        this.messages.push(message);
+        this.messages = [...this.messages, message];
         this.$nextTick(() => {
           this.scrollToBottom();
         });
@@ -133,16 +111,7 @@ export default {
     },
     onMessagesMarkedAsRead({ chatroomId, user }) {
       if (this.chatroomId === chatroomId) {
-        this.messages = this.messages.map((message) => {
-          if (!message.seenBy.includes(user._id)) {
-            message.seenBy.push({
-              _id: user._id,
-              username: user.username,
-              profilePictureUrl: user.profilePictureUrl,
-            });
-          }
-          return message;
-        });
+        this.messages = markSeen(this.messages, user);
       }
     },
     // A "created the workspace" message links its name to the workspace.
@@ -167,12 +136,17 @@ export default {
         console.error("Failed to load messages:", error);
       }
     },
-    isOwnMessage(message) {
-      return message.senderId._id === store.state.connectedUser._id;
+    async copyText(content) {
+      try {
+        await navigator.clipboard.writeText(content);
+        this.$toast.success("Copied");
+      } catch (error) {
+        this.$toast.error("Couldn't copy the message.");
+      }
     },
     scrollToBottom() {
       const container = this.$refs.messageContainer;
-      container.scrollTop = container.scrollHeight;
+      if (container) container.scrollTop = container.scrollHeight;
     },
   },
 };
@@ -181,9 +155,17 @@ export default {
 <style scoped>
 .message-list {
   flex: 1;
-  padding: 20px;
+  min-width: 0;
+  padding: 12px;
   overflow-y: auto;
+  overflow-x: hidden;
   background: url("../../../public/full-bloom.png");
+}
+
+@media (min-width: 768px) {
+  .message-list {
+    padding: 20px;
+  }
 }
 
 .quiet {
@@ -191,19 +173,18 @@ export default {
   opacity: 0.7;
 }
 
-.date-separator-wrapper {
+.center-row {
   text-align: center;
+  margin: 10px 0;
 }
 
-.date-separator {
+.day-chip {
   display: inline-block;
-  margin: 10px auto;
-  padding: 5px 10px;
-  font-size: 0.9em;
+  padding: 4px 10px;
+  font-size: 0.85em;
   color: var(--ink);
   background-color: var(--sunken);
   border-radius: 10px;
-  text-align: center;
 }
 
 .welcome {
@@ -213,23 +194,20 @@ export default {
   font-size: 300%;
 }
 
-.system-message {
-  text-align: center; /* Center text horizontally */
-  font-style: italic;
+.system-chip {
+  display: inline-block;
+  max-width: 90%;
+  padding: 5px 12px;
+  font-size: 0.85em;
+  font-style: normal;
   color: var(--ink);
-  background-color: var(--sunken);
-  margin: 10px auto; /* Center the element itself horizontally */
-  padding: 8px; /* Add padding to prevent text from touching edges */
-  max-width: 300px;
-  border-radius: 25px;
-  opacity: 0.6;
-  display: inline-block; /* Ensure element width wraps content */
+  background-color: var(--raised);
+  border-radius: 14px;
+  overflow-wrap: anywhere;
 }
-
 
 .system-message-link {
   font-weight: 600;
-  font-style: normal;
   color: inherit;
   text-decoration: underline;
 }

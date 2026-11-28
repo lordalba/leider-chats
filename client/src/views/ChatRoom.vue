@@ -23,7 +23,7 @@
       <MessageList
         v-if="selectedChatroom"
         :chatroom-id="selectedChatroomId"
-        :participants-amount="participantsAmount"
+        :participant-count="participantCount"
         :is-group-chat="isSelectedChatroomGroupChat"
       />
       <ChatInput
@@ -286,7 +286,7 @@ export default {
     selectedChatroomId() {
       return this.$route.params.chatId || null;
     },
-    participantsAmount() {
+    participantCount() {
       return this.selectedChatroom ? this.selectedChatroom.participants.length : 0;
     },
     socket() {
