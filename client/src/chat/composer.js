@@ -18,13 +18,23 @@ export function typingLabel(names) {
   return `${names.length} people are typing…`;
 }
 
+// Same cap as the server (sendMessage and editMessage), counted after trim.
+export const MAX_MESSAGE_LENGTH = 4000;
+
+export function isTooLong(text) {
+  return String(text || "").trim().length > MAX_MESSAGE_LENGTH;
+}
+
 export function canSend(text, hasFile) {
+  if (isTooLong(text)) return false;
   return String(text || "").trim() !== "" || !!hasFile;
 }
 
-// True only for a plain Enter that is not confirming an IME composition.
-export function isSendKey(e) {
+// True only for a plain Enter that is not confirming an IME composition. On
+// touch devices (coarse pointer) Enter adds a newline; only the button sends.
+export function isSendKey(e, { coarsePointer = false } = {}) {
   if (!e || e.key !== "Enter") return false;
+  if (coarsePointer) return false;
   if (e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return false;
   return !e.isComposing && e.keyCode !== 229;
 }

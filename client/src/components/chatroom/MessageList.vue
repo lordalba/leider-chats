@@ -36,16 +36,13 @@
           @open-image="viewerImage = $event"
         />
       </template>
-      <p v-if="!messages.length && chatroomId != null && !loading" class="quiet">
-        Pretty quiet here.. Write a message to your friend to lighten up the
-        conversation.
-      </p>
-      <div v-else-if="chatroomId == null" class="quiet">
-        <div class="welcome">Welcome to the<br />Leider chats Chatrooms!</div>
-        <br />
-        <br />
-        <p>Choose a friend to talk to from the list on your left :)</p>
+      <div v-if="loadError && !loading" class="load-error" role="alert">
+        <p>Couldn't load messages.</p>
+        <b-button variant="secondary" size="sm" @click="retryLoad">Retry</b-button>
       </div>
+      <p v-else-if="!messages.length && chatroomId != null && !loading" class="quiet">
+        No messages yet. Say hello.
+      </p>
     </div>
     <button
       v-if="newCount > 0"
@@ -103,13 +100,17 @@ export default {
       loadingOlder: false,
       newCount: 0,
       viewerImage: null,
+      // The first page failed to load: show an inline retry.
+      loadError: false,
+      // Day labels ("Today", "Yesterday") follow the clock.
+      now: new Date(),
     };
   },
   computed: {
     rows() {
       return buildRows(this.messages, {
         myId: this.$store.state.connectedUser && this.$store.state.connectedUser._id,
-        now: new Date(),
+        now: this.now,
         groupGapMs: 300000,
       });
     },
@@ -127,9 +128,13 @@ export default {
       messagesMarkedAsRead: this.onMessagesMarkedAsRead,
       messageUpdated: this.onMessageUpdated,
     });
+    this.clock = setInterval(() => {
+      this.now = new Date();
+    }, 60000);
   },
   beforeDestroy() {
     if (this.unlisten) this.unlisten();
+    clearInterval(this.clock);
     if (this.observer) this.observer.disconnect();
   },
   watch: {
@@ -142,6 +147,7 @@ export default {
         this.newCount = 0;
         this.loading = false;
         this.loadingOlder = false;
+        this.loadError = false;
         await this.loadMessages(newChatroomId);
       },
     },
@@ -244,6 +250,7 @@ export default {
     async loadMessages(chatroomId) {
       if (!chatroomId) return;
       this.loading = true;
+      this.loadError = false;
       try {
         const response = await fetchChatMessages(chatroomId);
         if (this.chatroomId !== chatroomId) return;
@@ -257,8 +264,11 @@ export default {
       } catch (error) {
         if (this.chatroomId !== chatroomId) return;
         this.loading = false;
-        this.$toast.error("Couldn't load messages. Try again.");
+        this.loadError = true;
       }
+    },
+    retryLoad() {
+      this.loadMessages(this.chatroomId);
     },
     async copyText(content) {
       try {
@@ -320,11 +330,10 @@ export default {
   border-radius: 10px;
 }
 
-.welcome {
+.load-error {
   text-align: center;
-  opacity: 0.85;
-  font-weight: bold;
-  font-size: 300%;
+  margin: 24px 0;
+  color: var(--ink);
 }
 
 .system-chip {

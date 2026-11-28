@@ -66,6 +66,9 @@
         ></i>
       </button>
     </div>
+    <p v-if="canUserSendMessage && tooLong" class="length-hint" role="status">
+      4,000 characters max
+    </p>
 
     <b-modal
       v-model="showFilePreview"
@@ -91,6 +94,7 @@
           class="caption-input form-control"
           placeholder="Add a caption (optional)"
           aria-label="Caption"
+          :maxlength="maxLength"
           v-model="caption"
           @keydown.enter.prevent="confirmFile"
         />
@@ -119,8 +123,16 @@ import {
   shouldEmitTyping,
   canSend,
   isSendKey,
+  isTooLong,
+  MAX_MESSAGE_LENGTH,
   TYPING_TTL_MS,
 } from "@/chat/composer";
+
+// Touch devices: Enter adds a newline, only the button sends.
+const isCoarsePointer = () =>
+  typeof window !== "undefined" &&
+  typeof window.matchMedia === "function" &&
+  window.matchMedia("(pointer: coarse)").matches;
 
 export default {
   props: {
@@ -184,7 +196,7 @@ export default {
       );
     },
     onEnter(e) {
-      if (!isSendKey(e)) return;
+      if (!isSendKey(e, { coarsePointer: isCoarsePointer() })) return;
       e.preventDefault();
       this.submit();
     },
@@ -368,6 +380,12 @@ export default {
     sendable() {
       return canSend(this.messageText, false);
     },
+    tooLong() {
+      return isTooLong(this.messageText);
+    },
+    maxLength() {
+      return MAX_MESSAGE_LENGTH;
+    },
     previewKind() {
       return this.mediaFile ? messageTypeForFile(this.mediaFile) : "file";
     },
@@ -482,6 +500,13 @@ export default {
   padding: 0;
   color: var(--muted);
   font-size: 18px;
+}
+
+.length-hint {
+  margin: 4px 0 0;
+  text-align: right;
+  font-size: 0.8em;
+  color: var(--danger);
 }
 
 .only-admins {

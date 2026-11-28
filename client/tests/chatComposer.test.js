@@ -5,6 +5,8 @@ import {
   typingLabel,
   canSend,
   isSendKey,
+  isTooLong,
+  MAX_MESSAGE_LENGTH,
   TYPING_TTL_MS,
 } from "../src/chat/composer";
 
@@ -53,5 +55,31 @@ describe("isSendKey", () => {
     expect(isSendKey(ev({ isComposing: true }))).toBe(false);
     expect(isSendKey(ev({ keyCode: 229 }))).toBe(false);
     expect(isSendKey(ev({ key: "a" }))).toBe(false);
+  });
+});
+
+describe("isSendKey on touch devices", () => {
+  const ev = (o) => ({ key: "Enter", shiftKey: false, isComposing: false, keyCode: 13, ...o });
+  it("never sends on Enter with a coarse pointer (Enter adds a newline)", () => {
+    expect(isSendKey(ev({}), { coarsePointer: true })).toBe(false);
+  });
+  it("sends on plain Enter with a fine pointer", () => {
+    expect(isSendKey(ev({}), { coarsePointer: false })).toBe(true);
+    expect(isSendKey(ev({ shiftKey: true }), { coarsePointer: false })).toBe(false);
+  });
+});
+
+describe("message length limit", () => {
+  it("is 4,000 characters after trim", () => {
+    expect(MAX_MESSAGE_LENGTH).toBe(4000);
+    expect(isTooLong("x".repeat(4000))).toBe(false);
+    expect(isTooLong(`  ${"x".repeat(4000)}  `)).toBe(false);
+    expect(isTooLong("x".repeat(4001))).toBe(true);
+    expect(isTooLong(null)).toBe(false);
+  });
+  it("canSend is false when the text is too long, even with a file", () => {
+    expect(canSend("x".repeat(4001), false)).toBe(false);
+    expect(canSend("x".repeat(4001), true)).toBe(false);
+    expect(canSend("x".repeat(4000), false)).toBe(true);
   });
 });
