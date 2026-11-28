@@ -4,7 +4,7 @@ import { SESSION_EXPIRED_MESSAGE } from "@/workspaces/taskBoard";
 import { hasUsableToken } from "@/workspaces/socketCall";
 import { logoutTarget } from "@/auth/redirect";
 import { fetchUserData } from "@/api/PersonalService";
-import { apiErrorMessage } from "@/api/AuthService";
+import { apiErrorMessage, NETWORK_ERROR_MESSAGE } from "@/api/AuthService";
 
 /**
  * Log the current user out locally: drop the token and user, and tear down
@@ -20,20 +20,22 @@ export function clearSession() {
 }
 
 /**
- * Begin a session: store the token, load the user, then connect the socket
- * (which emits the user id, so the user must be set first). On failure the
- * token is removed and the error carries a user-facing message.
+ * Begin a session: load the user with the token, then store the token, set
+ * the user and connect the socket (which emits the user id, so the user must
+ * be set first). The token is stored only after the user loaded, so a failed
+ * start never touches localStorage (and never fires storage events in other
+ * tabs). On failure the error carries a user-facing message.
  */
 export async function startSession(token, { fetchUser = fetchUserData } = {}) {
-  localStorage.setItem("token", token);
+  if (!hasUsableToken(token)) throw new Error(NETWORK_ERROR_MESSAGE);
   let user;
   try {
-    const response = await fetchUser();
+    const response = await fetchUser(token);
     user = response.data;
   } catch (error) {
-    localStorage.removeItem("token");
     throw new Error(apiErrorMessage(error));
   }
+  localStorage.setItem("token", token);
   await store.dispatch("setConnectedUser", user);
   await store.dispatch("socket/initializeSocket");
   return user;

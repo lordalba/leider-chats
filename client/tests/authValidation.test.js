@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { RULES, fieldError, formErrors, isEmpty } from "../src/auth/validation";
+import { RULES, fieldError, formErrors, isEmpty, takenFieldFrom } from "../src/auth/validation";
 
 describe("RULES", () => {
   it("exposes the server limits", () => {
@@ -58,5 +58,26 @@ describe("formErrors / isEmpty", () => {
   it("isEmpty", () => {
     expect(isEmpty({})).toBe(true);
     expect(isEmpty({ a: "x" })).toBe(false);
+  });
+});
+
+describe("takenFieldFrom", () => {
+  it.each([
+    ["That username is already taken.", "username"],
+    ["That email is already registered.", "email"],
+    ["Email taken", "email"],
+  ])("maps %j to %j", (message, field) => {
+    expect(takenFieldFrom(message)).toBe(field);
+  });
+
+  it.each([
+    "Username must be 3-30 characters.",
+    "Please enter a valid email.",
+    "Something already went wrong.",
+    "",
+    undefined,
+    null,
+  ])("returns null for %j", (message) => {
+    expect(takenFieldFrom(message)).toBeNull();
   });
 });

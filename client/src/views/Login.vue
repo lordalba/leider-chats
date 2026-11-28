@@ -2,6 +2,7 @@
   <AuthCard
     title="Welcome back"
     subtitle="Log in with your username or email."
+    :notice="notice"
     :error="formError"
   >
     <form class="auth-form" novalidate @submit.prevent="handleLogin">
@@ -50,6 +51,7 @@ import { safeRedirect } from "@/auth/redirect";
 import { startSession } from "@/auth/session";
 
 const FIELDS = ["identifier", "loginPassword"];
+const ACCOUNT_CREATED_NOTICE = "Your account was created. Log in to continue.";
 
 export default {
   name: "logIn",
@@ -66,6 +68,10 @@ export default {
   computed: {
     values() {
       return { identifier: this.identifier, loginPassword: this.password };
+    },
+    // Set by sign-up when the account was made but the automatic log-in failed.
+    notice() {
+      return this.$route.query.created === "1" ? ACCOUNT_CREATED_NOTICE : "";
     },
     registerLink() {
       const { redirect } = this.$route.query;
@@ -90,8 +96,9 @@ export default {
       this.formError = "";
       this.errors = formErrors(FIELDS, this.values);
       if (!isEmpty(this.errors)) {
+        await this.$nextTick();
         const first = FIELDS.find((f) => this.errors[f]);
-        this.$refs[first].focus();
+        if (first) this.$refs[first].focus();
         return;
       }
 

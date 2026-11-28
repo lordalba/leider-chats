@@ -2,6 +2,10 @@
   <section class="auth-card" :aria-labelledby="headingId">
     <h1 :id="headingId" class="auth-title">{{ title }}</h1>
     <p v-if="subtitle" class="auth-subtitle">{{ subtitle }}</p>
+    <div v-if="notice" role="status" class="auth-notice">
+      <i class="fas fa-circle-info" aria-hidden="true"></i>
+      <span>{{ notice }}</span>
+    </div>
     <div v-if="error" role="alert" class="auth-alert">
       <i class="fas fa-circle-exclamation" aria-hidden="true"></i>
       <span>{{ error }}</span>
@@ -22,6 +26,8 @@ export default {
     title: { type: String, required: true },
     subtitle: { type: String, default: "" },
     error: { type: String, default: "" },
+    // Informational message (e.g. "Your account was created…"), not an error.
+    notice: { type: String, default: "" },
   },
   data() {
     uid += 1;
@@ -81,6 +87,21 @@ export default {
   line-height: 1.4;
 }
 
+.auth-card .auth-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 20px;
+  padding: 10px 12px;
+  border: 1px solid var(--plum);
+  border-radius: var(--ws-radius);
+  background: var(--plum-soft);
+  color: var(--plum-strong);
+  font-size: 0.9375rem;
+  line-height: 1.4;
+}
+
+.auth-card .auth-notice i,
 .auth-card .auth-alert i {
   margin-top: 3px;
 }

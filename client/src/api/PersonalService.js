@@ -2,9 +2,9 @@ import axios from "axios";
 
 const API_URL = "http://localhost:3000/api/personal";
 
-export const fetchUserData = async () => {
-    const token = getAuthToken();
-  
+// `token` overrides the stored one (startSession loads the user before
+// storing a new token).
+export const fetchUserData = async (token = getAuthToken()) => {
     return await axios.get(`${API_URL}/get`, {
       headers: {
         Authorization: `Bearer ${token}`,

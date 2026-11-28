@@ -52,3 +52,16 @@ export function formErrors(fields, values) {
 export function isEmpty(errors) {
   return Object.keys(errors).length === 0;
 }
+
+/**
+ * Which sign-up field a server "taken" message is about, e.g.
+ * "That username is already taken." -> "username". Other messages that merely
+ * mention a field (e.g. "Username must be 3-30 characters") -> null.
+ */
+export function takenFieldFrom(message) {
+  const text = String(message || "").toLowerCase();
+  if (!/taken|already/.test(text)) return null;
+  if (text.includes("username")) return "username";
+  if (text.includes("email")) return "email";
+  return null;
+}

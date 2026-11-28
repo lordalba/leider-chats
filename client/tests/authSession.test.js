@@ -18,6 +18,7 @@ vi.mock("vue", () => ({ default: { $toast: mocks.toast } }));
 
 import { startSession, logout, watchOtherTabs, handleSessionExpired } from "../src/auth/session";
 import { SESSION_EXPIRED_MESSAGE } from "../src/workspaces/taskBoard";
+import { NETWORK_ERROR_MESSAGE } from "../src/api/AuthService";
 
 let storage;
 const calls = [];
@@ -35,22 +36,54 @@ beforeEach(() => {
 });
 
 describe("startSession", () => {
-  it("stores the token, sets the user, then initializes the socket", async () => {
-    mocks.store.dispatch.mockImplementation((name) => { calls.push(name); });
-    const fetchUser = vi.fn().mockResolvedValue({ data: { _id: "u1" } });
+  it("loads the user with the token, then stores it, sets the user and connects", async () => {
+    const fetchUser = vi.fn((token) => {
+      calls.push(`fetch:${token}:stored=${storage.token === undefined ? "no" : "yes"}`);
+      return Promise.resolve({ data: { _id: "u1" } });
+    });
+    mocks.store.dispatch.mockImplementation((name) => {
+      calls.push(`${name}:stored=${storage.token === undefined ? "no" : "yes"}`);
+    });
     const user = await startSession("a.b.c", { fetchUser });
+    expect(fetchUser).toHaveBeenCalledWith("a.b.c");
     expect(storage.token).toBe("a.b.c");
     expect(user).toEqual({ _id: "u1" });
-    expect(calls).toEqual(["setConnectedUser", "socket/initializeSocket"]);
+    expect(calls).toEqual([
+      "fetch:a.b.c:stored=no",
+      "setConnectedUser:stored=yes",
+      "socket/initializeSocket:stored=yes",
+    ]);
     expect(mocks.store.dispatch).toHaveBeenCalledWith("setConnectedUser", { _id: "u1" });
   });
 
-  it("removes the token and throws the server message when the fetch fails", async () => {
+  it("never touches localStorage and throws the server message when the fetch fails", async () => {
+    const setItem = vi.spyOn(localStorage, "setItem");
+    const removeItem = vi.spyOn(localStorage, "removeItem");
     const fetchUser = vi.fn().mockRejectedValue({ response: { data: { message: "Nope" } } });
     await expect(startSession("a.b.c", { fetchUser })).rejects.toThrow("Nope");
     expect(storage.token).toBeUndefined();
-    expect(mocks.store.dispatch).not.toHaveBeenCalledWith("socket/initializeSocket");
+    expect(setItem).not.toHaveBeenCalled();
+    expect(removeItem).not.toHaveBeenCalled();
+    expect(mocks.store.dispatch).not.toHaveBeenCalled();
   });
+
+  it("keeps an existing stored token when the fetch fails", async () => {
+    storage.token = "old.tok.en";
+    const fetchUser = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
+    await expect(startSession("a.b.c", { fetchUser })).rejects.toThrow(NETWORK_ERROR_MESSAGE);
+    expect(storage.token).toBe("old.tok.en");
+  });
+
+  it.each([undefined, null, "", "null", 42])(
+    "rejects an unusable token (%j) without fetching or storing",
+    async (token) => {
+      const fetchUser = vi.fn();
+      await expect(startSession(token, { fetchUser })).rejects.toThrow(NETWORK_ERROR_MESSAGE);
+      expect(fetchUser).not.toHaveBeenCalled();
+      expect(storage.token).toBeUndefined();
+      expect(mocks.store.dispatch).not.toHaveBeenCalled();
+    }
+  );
 });
 
 describe("logout", () => {

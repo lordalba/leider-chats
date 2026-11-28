@@ -90,7 +90,7 @@ import AuthCard from "@/components/auth/AuthCard.vue";
 import AuthField from "@/components/auth/AuthField.vue";
 import PasswordField from "@/components/auth/PasswordField.vue";
 import { registerUser, checkAvailability, apiErrorMessage } from "@/api/AuthService";
-import { RULES, fieldError, formErrors, isEmpty } from "@/auth/validation";
+import { RULES, fieldError, formErrors, isEmpty, takenFieldFrom } from "@/auth/validation";
 import { safeRedirect } from "@/auth/redirect";
 import { startSession } from "@/auth/session";
 
@@ -183,13 +183,6 @@ export default {
       const first = FIELDS.find((f) => this.errors[f]);
       if (first) this.$refs[first].focus();
     },
-    // The server message names the conflicting field, e.g. "That username is already taken."
-    takenFieldFrom(message) {
-      const text = String(message || "").toLowerCase();
-      if (text.includes("username")) return "username";
-      if (text.includes("email")) return "email";
-      return null;
-    },
     async handleRegister() {
       if (this.loading) return;
       this.formError = "";
@@ -208,27 +201,19 @@ export default {
 
       const username = this.username.trim();
       this.loading = true;
+      let token;
       try {
-        const { token } = await registerUser({
+        ({ token } = await registerUser({
           username,
           email: this.email.trim(),
           password: this.password,
           age: Number(this.age.trim()),
           profession: this.profession.trim(),
           location: this.location.trim(),
-        });
-        const user = await startSession(token);
-        this.$toast.success(
-          `Welcome to Leider chats, ${(user && user.username) || username}!`
-        );
-        await this.$router
-          .replace(safeRedirect(this.$route.query.redirect))
-          .catch(() => {});
-        // Normally unmounted by now; re-enable if the navigation was aborted.
-        this.loading = false;
+        }));
       } catch (error) {
         const message = apiErrorMessage(error);
-        const field = this.takenFieldFrom(message);
+        const field = takenFieldFrom(message);
         this.loading = false;
         if (field) {
           this.taken = { ...this.taken, [field]: this.values[field].trim() };
@@ -237,7 +222,30 @@ export default {
         } else {
           this.formError = message;
         }
+        return;
       }
+
+      const { redirect } = this.$route.query;
+      let user;
+      try {
+        user = await startSession(token);
+      } catch (error) {
+        // The account exists; only the automatic log-in failed. Send them to
+        // log in rather than showing an error (a retry would say "taken").
+        const query = { created: "1" };
+        if (typeof redirect === "string" && safeRedirect(redirect) === redirect) {
+          query.redirect = redirect;
+        }
+        await this.$router.replace({ path: "/login", query }).catch(() => {});
+        this.loading = false;
+        return;
+      }
+      this.$toast.success(
+        `Welcome to Leider chats, ${(user && user.username) || username}!`
+      );
+      await this.$router.replace(safeRedirect(redirect)).catch(() => {});
+      // Normally unmounted by now; re-enable if the navigation was aborted.
+      this.loading = false;
     },
   },
 };
