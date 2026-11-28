@@ -85,7 +85,8 @@ export default {
   margin-top: 3px;
 }
 
-.auth-card .auth-form fieldset {
+/* Only the form's wrapping fieldset; nested groups (.auth-optional) keep their frame. */
+.auth-card .auth-form > fieldset {
   min-width: 0;
   margin: 0;
   padding: 0;

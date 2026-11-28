@@ -21,7 +21,11 @@
       />
       <slot name="action" />
     </div>
-    <p v-if="error" :id="errorId" class="auth-error">{{ error }}</p>
+    <p v-if="error" :id="errorId" class="auth-error">
+      {{ error }}
+      <!-- Optional follow-up action for the error, e.g. a "Log in instead" link. -->
+      <slot name="error-action" />
+    </p>
     <p v-else-if="hint" :id="hintId" class="auth-hint">{{ hint }}</p>
   </div>
 </template>
@@ -146,5 +150,17 @@ export default {
 
 .auth-field .auth-hint {
   color: var(--muted);
+}
+
+.auth-field .auth-error a {
+  color: var(--brand-text);
+  font-weight: 600;
+  white-space: nowrap;
+  border-radius: 4px;
+}
+
+.auth-field .auth-error a:focus-visible {
+  outline: none;
+  box-shadow: var(--ws-focus);
 }
 </style>
