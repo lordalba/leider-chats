@@ -33,6 +33,7 @@
 <script>
 import { fetchWorkspaces } from "@/api/WorkspaceService";
 import { ensureSocket } from "@/workspaces/socketCall";
+import { listen } from "@/chat/socketListeners";
 import CreateWorkspaceModal from "@/components/workspaces/CreateWorkspaceModal.vue";
 
 export default {
@@ -56,14 +57,12 @@ export default {
   },
   mounted() {
     this.socket = ensureSocket(this.$store);
-    if (this.socket) {
-      this.socket.on("chat:workspaces-changed", this.onWorkspacesChanged);
-    }
+    this.unlisten = listen(this.socket, {
+      "chat:workspaces-changed": this.onWorkspacesChanged,
+    });
   },
   beforeDestroy() {
-    if (this.socket) {
-      this.socket.off("chat:workspaces-changed", this.onWorkspacesChanged);
-    }
+    if (this.unlisten) this.unlisten();
   },
   watch: {
     chatroomId: {

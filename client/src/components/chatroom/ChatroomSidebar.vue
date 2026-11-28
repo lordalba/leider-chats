@@ -1,21 +1,31 @@
 <template>
-  <div class="chatroom-sidebar">
-    <div class="sidebar-header" style="margin-bottom: 10%">
-      <button @click="$emit('close')"><i class="fa-solid fa-x"></i></button>
-      <h6>Chat Details</h6>
-    </div>
+  <div class="chatroom-details">
+    <b-sidebar
+      id="chat-details"
+      title="Chat details"
+      right
+      backdrop
+      shadow
+      lazy
+      :width="drawerWidth"
+      sidebar-class="chat-details-drawer"
+      :visible="visible"
+      @shown="onShown"
+      @change="onChange"
+    >
     <div class="sidebar-content">
       <div style="text-align: center" class="details">
-        <img
+        <UserAvatar
+          class="details-avatar"
+          :username="friend ? friend.username : chatroom.name"
           :src="friend ? friend.profilePictureUrl : chatroom.imageUrl"
-          alt="Chatroom"
-          class="sidebar-chatroom-image"
+          :size="100"
         />
         <h4>{{ friend ? friend.username : chatroom.name }}</h4>
         <p v-if="chatroom.isGroupChat">
-          Group Chat - {{ chatroom.participants.length }} participants
+          Group chat - {{ chatroom.participants.length }} participants
         </p>
-        <p v-else>
+        <p v-else-if="friend">
           {{ friend.age }} • {{ friend.profession }} • {{ friend.location }}
         </p>
       </div>
@@ -34,10 +44,12 @@
               @click="toggleAccordion(participant._id)"
               class="participant-header"
             >
-              <img
-                :src="participant.profilePictureUrl"
-                alt="User"
+              <UserAvatar
                 class="participant-image"
+                :username="participant.username"
+                :src="participant.profilePictureUrl"
+                :user-id="participant._id"
+                :size="48"
               />
               {{ participant.username }}
               <i
@@ -107,15 +119,6 @@
               Exit Group
             </div>
           </div>
-          <ConfirmationModal
-            v-if="showExitModal"
-            title="Confirm Exiting GroupChat"
-            description="Are you sure you want to exit this group chat?"
-            confirmText="Yes"
-            cancelText="No"
-            :onConfirm="confirmExit"
-            :onCancel="closeExitModal"
-          />
           <div
             v-if="isUserAdmin($store.state.connectedUser)"
             class="user-details delete-chat-option"
@@ -127,16 +130,6 @@
               Delete GroupChat
             </div>
           </div>
-          <!-- Generic Confirmation Modal -->
-          <ConfirmationModal
-            v-if="showDeleteModal"
-            title="Confirm Deletion"
-            description="Are you sure you want to delete this group chat?"
-            confirmText="Yes"
-            cancelText="No"
-            :onConfirm="confirmDelete"
-            :onCancel="closeDeleteModal"
-          />
         </div>
         <div v-else>
           <h5 v-if="relatedGroups.length == 0" style="opacity: .6; text-align: center;">
@@ -156,13 +149,38 @@
               Click to enter chatroom
             </div>
             <div v-else>
-              <img :src="group.imageUrl" alt="User" class="participant-image" />
+              <UserAvatar
+                class="participant-image"
+                :username="group.name"
+                :src="group.imageUrl"
+                :size="48"
+              />
               {{ group.name }}
             </div>
           </li>
         </div>
       </ul>
     </div>
+    </b-sidebar>
+    <!-- Outside the drawer so they are not clipped by it. -->
+    <ConfirmationModal
+            v-if="showExitModal"
+            title="Confirm Exiting GroupChat"
+            description="Are you sure you want to exit this group chat?"
+            confirmText="Yes"
+            cancelText="No"
+            :onConfirm="confirmExit"
+            :onCancel="closeExitModal"
+          />
+    <ConfirmationModal
+            v-if="showDeleteModal"
+            title="Confirm Deletion"
+            description="Are you sure you want to delete this group chat?"
+            confirmText="Yes"
+            cancelText="No"
+            :onConfirm="confirmDelete"
+            :onCancel="closeDeleteModal"
+          />
   </div>
 </template>
 
@@ -171,12 +189,15 @@ import { fetchRelatedChatrooms } from "@/api/ChatRoomService"; // Replace with y
 import ToggleSwitch from "../ToggleSwitch.vue";
 import ConfirmationModal from "../ConfirmationModal.vue";
 import ChatWorkspaces from "./ChatWorkspaces.vue";
+import UserAvatar from "@/components/workspaces/UserAvatar.vue";
+import { chatPartner } from "@/chat/chatList";
 
 export default {
   components: {
     ToggleSwitch,
     ConfirmationModal,
     ChatWorkspaces,
+    UserAvatar,
   },
   props: {
     chatroom: {
@@ -193,27 +214,51 @@ export default {
       type: Number,
       default: 0,
     },
+    visible: {
+      type: Boolean,
+      default: false,
+    },
   },
   data() {
     return {
-      friend: null,
       relatedGroups: [],
       showDeleteModal: false,
       showExitModal: false,
       hoveredGroupId: null,
+      isPhone: false,
       hoverOnPermissions: false,
       expandedParticipantId: null,
     };
   },
-  async mounted() {
-    if (this.focusWorkspaces) this.scrollToWorkspaces();
-    if (!this.isGroupChat) {
-      this.friend = this.extractFriendFromChatroom();
-      const response = await fetchRelatedChatrooms(this.friend._id);
-      this.relatedGroups = response.data;
-    }
+  mounted() {
+    if (this.visible) this.loadRelatedGroups();
   },
   methods: {
+    async loadRelatedGroups() {
+      if (this.isGroupChat || !this.friend) return;
+      const friendId = this.friend._id;
+      try {
+        const response = await fetchRelatedChatrooms(friendId);
+        if (this.friend && this.friend._id === friendId) {
+          this.relatedGroups = response.data;
+        }
+      } catch (error) {
+        console.error("Failed to load related groups:", error);
+      }
+    },
+    onShown() {
+      if (this.focusWorkspaces) this.scrollToWorkspaces();
+    },
+    onChange(open) {
+      if (open !== this.visible) this.$emit("update:visible", open);
+    },
+    // The drawer sits under the app header, whose height varies by viewport.
+    measure() {
+      this.isPhone = window.matchMedia("(max-width: 767.98px)").matches;
+      const header = document.querySelector(".header");
+      const bottom = header ? Math.ceil(header.getBoundingClientRect().bottom) : 0;
+      document.documentElement.style.setProperty("--chat-drawer-top", `${bottom}px`);
+    },
     scrollToWorkspaces() {
       this.$nextTick(() => {
         const section = this.$refs.workspaces;
@@ -296,11 +341,23 @@ export default {
     },
   },
   computed: {
+    friend() {
+      return chatPartner(this.chatroom, this.$store.state.connectedUser._id);
+    },
+    drawerWidth() {
+      return this.isPhone ? "100%" : "380px";
+    },
     socket() {
       return this.$store.getters["socket/socket"];
     },
   },
   watch: {
+    visible(open) {
+      if (open) {
+        this.measure();
+        this.loadRelatedGroups();
+      }
+    },
     focusWorkspaces(focus) {
       // A number: a second click while open changes it and scrolls again.
       if (focus) this.scrollToWorkspaces();
@@ -315,42 +372,14 @@ export default {
 </script>
 
 <style scoped>
-.chatroom-sidebar {
-  position: fixed;
-  right: 0;
-  top: 0;
-  width: 380px;
-  height: 100vh;
-  background: var(--surface);
-  box-shadow: -2px 0 5px var(--shadow);
-  padding: 20px;
-  overflow-y: auto;
-}
-
-.sidebar-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.sidebar-header button {
-  background: none;
-  border: none;
-  font-size: 18px;
-  cursor: pointer;
-}
-
 .details {
   margin-bottom: 10%;
   border-bottom: 1px solid var(--line-strong);
 }
 
-.sidebar-chatroom-image {
-  width: 100px;
-  height: 100px;
-  border-radius: 50%;
+.details-avatar {
+  display: inline-flex;
   margin-bottom: 10px;
-  object-fit: cover; /* Ensure the image scales properly without distortion */
 }
 
 .permissions-details {
@@ -364,11 +393,8 @@ export default {
 }
 
 .participant-image {
-  width: 60px; /* Updated size for participant images */
-  height: 60px;
-  border-radius: 50%; /* Make the image circular */
-  object-fit: cover; /* Prevent distortion of the image */
-  margin-right: 10px; /* Add spacing between the image and text */
+  flex: none;
+  margin-right: 10px;
 }
 
 .sidebar-content ul {
@@ -470,5 +496,23 @@ export default {
   font-weight: 500;
   border-radius: 5%;
   padding: 3px 6px;
+}
+
+.sidebar-content {
+  padding: 0 16px 20px;
+}
+</style>
+
+<style>
+/* Unscoped: b-sidebar renders its own root. Sits under the app header. */
+.chat-details-drawer.b-sidebar {
+  top: var(--chat-drawer-top, 0px);
+  height: calc(100vh - var(--chat-drawer-top, 0px));
+  max-width: 100vw;
+  background: var(--surface);
+  color: var(--ink);
+}
+.chat-details-drawer .b-sidebar-header {
+  font-size: 1rem;
 }
 </style>

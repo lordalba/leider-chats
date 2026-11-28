@@ -1,45 +1,24 @@
 <template>
-  <div class="chat-room">
+  <div class="chat-room" :class="{ 'chat-open': selectedChatroom }">
     <ChatsList
+      class="chat-list"
       :chatrooms="chatrooms"
       :loading="loading"
       :error="error"
       @chatroom-selected="selectChatroom"
     ></ChatsList>
     <div class="chat-main">
-      <!-- Chatroom Top Bar -->
-      <div
+      <p v-if="!selectedChatroom" class="chat-empty">Select a chat to start talking.</p>
+      <ConversationHeader
         v-if="selectedChatroom"
-        class="chatroom-top-bar"
-        @click="toggleSidebar"
-      >
-        <img
-          :src="selectedChatroomImage"
-          alt="Chatroom"
-          class="chatroom-image"
-        />
-        <div class="chatroom-info">
-          <h3 class="chatroom-name">{{ selectedChatroomName }}</h3>
-          <p class="chatroom-participants">
-            {{
-              `click to watch ${
-                isSelectedChatroomGroupChat ? "GroupChat" : "User"
-              } details`
-            }}
-          </p>
-        </div>
-        <button
-          v-if="isSelectedChatroomGroupChat"
-          type="button"
-          class="chat-workspaces-btn"
-          :aria-label="`Workspaces (${workspaceCount})`"
-          @click.stop="openWorkspaces"
-        >
-          <i class="fa-solid fa-table-columns" aria-hidden="true"></i>
-          Workspaces
-          <span class="chat-workspaces-count">{{ workspaceCount }}</span>
-        </button>
-      </div>
+        :chat="selectedChatroom"
+        :my-id="myId"
+        :subtitle="headerSubtitle"
+        :workspace-count="workspaceCount"
+        @back="goToList"
+        @open-details="toggleSidebar"
+        @open-workspaces="openWorkspaces"
+      />
 
       <MessageList
         v-if="selectedChatroom"
@@ -56,11 +35,12 @@
     </div>
 
     <ChatroomSidebar
-      v-if="isSidebarOpen"
+      v-if="selectedChatroom"
       :chatroom="selectedChatroomDetails"
       :is-group-chat="isSelectedChatroomGroupChat"
       :focus-workspaces="focusWorkspaces"
-      @close="toggleSidebar"
+      :visible="isSidebarOpen"
+      @update:visible="onSidebarVisible"
       @chatroom-selected="selectChatroom"
       @chatroom-exited="removeChatFromList"
     />
@@ -74,9 +54,12 @@ import ChatInput from "@/components/chatroom/ChatInput.vue";
 import { fetchChatRooms } from "@/api/ChatRoomService";
 import store from "@/store/store";
 import { listen } from "@/chat/socketListeners";
+import ConversationHeader from "@/components/chatroom/ConversationHeader.vue";
 import ChatroomSidebar from "@/components/chatroom/ChatroomSidebar.vue";
 import { fetchWorkspaces } from "@/api/WorkspaceService";
 import { chatPath, resolveOpenChat } from "@/chat/chatRoute";
+import { chatPartner } from "@/chat/chatList";
+import { format } from "date-fns";
 
 export default {
   name: "chatRoom",
@@ -85,6 +68,7 @@ export default {
     MessageList,
     ChatInput,
     ChatroomSidebar,
+    ConversationHeader,
   },
   data() {
     return {
@@ -258,11 +242,17 @@ export default {
 
       return chatroomIndexToRemove;
     },
+    goToList() {
+      this.$router.push(chatPath());
+    },
     toggleSidebar() {
-      this.isSidebarOpen = !this.isSidebarOpen;
+      this.onSidebarVisible(!this.isSidebarOpen);
+    },
+    onSidebarVisible(open) {
+      this.isSidebarOpen = open;
       this.focusWorkspaces = 0;
       // The drawer can create workspaces: refresh the count when it closes.
-      if (!this.isSidebarOpen) this.loadWorkspaceCount();
+      if (!open) this.loadWorkspaceCount();
     },
     openWorkspaces() {
       this.isSidebarOpen = true;
@@ -287,14 +277,6 @@ export default {
         console.error("Failed to load workspaces:", error);
       }
     },
-    extractFriendFromChatroom() {
-      const selectedChatroom = this.selectedChatroom;
-      const chatParticipants = selectedChatroom.participants || [];
-
-      return chatParticipants.find(
-        (participant) => participant._id !== this.$store.state.connectedUser._id
-      );
-    },
   },
   computed: {
     selectedChatroomId() {
@@ -318,17 +300,17 @@ export default {
       const chatroom = this.selectedChatroom;
       return chatroom ? this.selectedChatroom.isGroupChat : false;
     },
-    selectedChatroomName() {
-      const chatroom = this.selectedChatroom;
-      return chatroom.isGroupChat
-        ? chatroom.name
-        : this.extractFriendFromChatroom().username;
+    myId() {
+      return this.$store.state.connectedUser._id;
     },
-    selectedChatroomImage() {
-      const chatroom = this.selectedChatroom;
-      return chatroom.isGroupChat
-        ? chatroom.imageUrl
-        : this.extractFriendFromChatroom().profilePictureUrl;
+    headerSubtitle() {
+      const chat = this.selectedChatroom;
+      if (!chat) return "";
+      if (chat.isGroupChat) return `${chat.participants.length} members`;
+      const partner = chatPartner(chat, this.myId);
+      const seen = partner && partner.lastConnected ? new Date(partner.lastConnected) : null;
+      if (!seen || isNaN(seen.getTime())) return "";
+      return `Last seen ${format(seen, "dd MMM, HH:mm")}`;
     },
     selectedChatroomDetails() {
       return (
@@ -341,80 +323,39 @@ export default {
 
 <style scoped>
 .chat-room {
-  display: flex;
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
   flex: 1;
   min-width: 0;
   min-height: 0;
 }
+.chat-room .chat-list {
+  width: 100%;
+  min-height: 0;
+}
 .chat-main {
-  flex: 1;
   min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
+}
+.chat-empty {
+  margin: auto;
+  color: var(--muted);
 }
 
 .error {
   color: var(--danger);
 }
 
-.chatroom-top-bar {
-  display: flex;
-  align-items: center;
-  padding: 10px;
-  background-color: var(--sunken);
-  box-shadow: 0 24px 10px var(--shadow);
-  border-bottom: 1px solid var(--line);
-  cursor: pointer;
-}
-
-.chatroom-image {
-  width: 60px;
-  height: 60px;
-  border-radius: 50%;
-  margin-right: 20px;
-}
-
-.chatroom-info {
-  flex-grow: 1;
-}
-
-.chatroom-name {
-  margin: 0;
-  font-size: 18px;
-}
-
-.chatroom-participants {
-  margin: 0;
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.chat-workspaces-btn {
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--ink);
-  font-size: 14px;
-  cursor: pointer;
-}
-.chat-workspaces-btn:hover {
-  border-color: var(--brand-hover);
-  color: var(--brand-text);
-}
-.chat-workspaces-count {
-  min-width: 20px;
-  padding: 0 6px;
-  border-radius: 10px;
-  background: var(--brand-soft);
-  color: var(--brand-text);
-  font-size: 12px;
-  line-height: 18px;
-  text-align: center;
+@media (max-width: 767.98px) {
+  .chat-room {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* One pane at a time: the list, or the open conversation. */
+  .chat-room.chat-open .chat-list,
+  .chat-room:not(.chat-open) .chat-main {
+    display: none;
+  }
 }
 </style>
