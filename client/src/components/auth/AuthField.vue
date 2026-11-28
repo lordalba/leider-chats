@@ -67,11 +67,23 @@ export default {
     },
   },
   mounted() {
-    if (this.autofocus) this.$nextTick(() => this.focus());
+    // Plain focus on load: the field is already in view, and centring it
+    // would scroll the card's heading away on small screens.
+    if (this.autofocus) {
+      this.$nextTick(() => this.$refs.input && this.$refs.input.focus());
+    }
   },
   methods: {
+    // Focus and bring the whole field (label, input, message) into view.
+    // The app shell scrolls inside .main-content, where the browser's own
+    // focus scroll can leave the label (or the whole field) off-screen.
     focus() {
-      if (this.$refs.input) this.$refs.input.focus();
+      const input = this.$refs.input;
+      if (!input) return;
+      input.focus({ preventScroll: true });
+      if (typeof this.$el.scrollIntoView === "function") {
+        this.$el.scrollIntoView({ block: "center" });
+      }
     },
   },
 };
