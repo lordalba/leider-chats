@@ -5,7 +5,9 @@
       :chatrooms="chatrooms"
       :loading="loading"
       :error="error"
+      :open-chat-id="selectedChatroomId"
       @chatroom-selected="selectChatroom"
+      @retry="retryChatrooms"
     ></ChatsList>
     <div class="chat-main">
       <p v-if="!selectedChatroom" class="chat-empty">Select a chat to start talking.</p>
@@ -61,7 +63,7 @@ import ChatroomSidebar from "@/components/chatroom/ChatroomSidebar.vue";
 import { fetchWorkspaces } from "@/api/WorkspaceService";
 import { chatPath, resolveOpenChat } from "@/chat/chatRoute";
 import { typingLabel } from "@/chat/composer";
-import { chatPartner, chatTitle } from "@/chat/chatList";
+import { applyIncoming, chatPartner, chatTitle } from "@/chat/chatList";
 import { listTime } from "@/chat/format";
 
 export default {
@@ -111,6 +113,7 @@ export default {
       if (this.loading) return;
       if (!this.ensureChatAvailable()) return;
       this.loadWorkspaceCount();
+      this.markChatRead(next);
       if (next && this.socket) {
         this.socket.emit(
           "joinRoom",
@@ -137,6 +140,7 @@ export default {
     },
     openFromRoute() {
       if (!this.ensureChatAvailable()) return;
+      this.markChatRead(this.selectedChatroomId);
       if (this.selectedChatroomId && this.socket) {
         this.socket.emit(
           "joinRoom",
@@ -206,18 +210,21 @@ export default {
       }
     },
     handleNewMessage(data) {
-      this.chatrooms.sort((x, y) => {
-        if (x._id === data.chatRoomId) return -1;
-        if (y._id === data.chatRoomId) return 1;
-        return 0;
+      this.chatrooms = applyIncoming(this.chatrooms, data, {
+        myId: this.myId,
+        openChatId: this.selectedChatroomId,
       });
-
-      if (
-        data.senderId !== this.$store.state.connectedUser._id &&
-        this.selectedChatroomId != data.chatRoomId
-      ) {
-        this.chatrooms[0].unreadMessages += 1;
-      }
+    },
+    // Opening a chat marks it read (the server does the same on joinRoom).
+    markChatRead(chatId) {
+      const chat = this.chatrooms.find((c) => c._id === chatId);
+      if (chat && chat.unreadMessages) chat.unreadMessages = 0;
+    },
+    async retryChatrooms() {
+      this.error = null;
+      this.loading = true;
+      await this.initializeChatrooms();
+      this.openFromRoute();
     },
     selectChatroom(chatroomId) {
       this.$router.push(chatPath(chatroomId));

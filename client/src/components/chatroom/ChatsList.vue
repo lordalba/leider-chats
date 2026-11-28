@@ -1,163 +1,195 @@
 <template>
   <div class="sidebar">
-    <SearchBar :value="searchInput"
-  @onSearch="handleSearch"></SearchBar>
-    <div class="contacts">
-      <div
-        v-if="loading"
-        style="
-          opacity: 0.7;
-          text-align: center;
-          margin-top: 10%;
-          font-size: larger;
-        "
-      >
-        Loading...
-      </div>
-      <div v-if="error" class="error">{{ error }}</div>
-      <ChatCard
-        v-for="(chatroom, index) in searchFilteredChatrooms"
-        :key="`${chatroom._id}-${index}-${chatroom.unreadMessages}`"
-        :chatroom="chatroom"
-        :chatroom-id="chatroom._id"
-        @chatroom-selected="handleChatroomSelected"
-      />
-      <p
-        v-if="!searchFilteredChatrooms.length && !loading"
-        style="opacity: 0.7; text-align: center; margin-top: 10%"
-      >
-        No one to Talk to..
-      </p>
-      <div style="text-align: center">
-        <button class="create-chat" @click="showModal = true">
-          create new chat
+    <div class="list-header">
+      <div class="header-row">
+        <h2 class="list-title">Chats</h2>
+        <button type="button" class="new-chat" @click="showModal = true">
+          <i class="fa-solid fa-plus" aria-hidden="true"></i>
+          <span>New chat</span>
         </button>
-        <CreateChatModal
-          :is-open="showModal"
-          :friends="friends"
-          @close="showModal = false"
-        ></CreateChatModal>
       </div>
+      <input
+        v-model="query"
+        type="search"
+        class="search"
+        aria-label="Search chats"
+        placeholder="Search"
+        autocomplete="off"
+      />
     </div>
+
+    <div class="contacts">
+      <div v-if="loading" class="skeletons" aria-busy="true" aria-label="Loading chats">
+        <div v-for="n in 6" :key="n" class="skeleton-row">
+          <span class="sk-avatar"></span>
+          <span class="sk-lines"><span class="sk-line"></span><span class="sk-line short"></span></span>
+        </div>
+      </div>
+      <div v-else-if="error" class="state" role="alert">
+        <p>Couldn't load your chats.</p>
+        <button type="button" class="action" @click="$emit('retry')">Retry</button>
+      </div>
+      <div v-else-if="!chatrooms.length" class="state">
+        <p>No chats yet</p>
+        <button type="button" class="action" @click="showModal = true">Start a chat</button>
+      </div>
+      <div v-else-if="!visibleChats.length" class="state">
+        <p>No chats match "{{ query.trim() }}"</p>
+      </div>
+      <template v-else>
+        <ChatCard
+          v-for="chat in visibleChats"
+          :key="chat._id"
+          :chat="chat"
+          :my-id="myId"
+          :my-name="myName"
+          :active="chat._id === openChatId"
+          @select="$emit('chatroom-selected', $event)"
+        />
+      </template>
+    </div>
+
+    <CreateChatModal :is-open="showModal" :friends="friends" @close="showModal = false" />
   </div>
 </template>
 
 <script>
-import SearchBar from "../SearchBar.vue";
 import ChatCard from "./ChatCard.vue";
 import CreateChatModal from "./createChat/CreateChatModal.vue";
 import { fetchFriends } from "@/api/UserService";
+import { filterChats } from "@/chat/chatList";
 
-/* eslint-disable */
 export default {
-  components: {
-    ChatCard,
-    CreateChatModal,
-    SearchBar
-  },
+  components: { ChatCard, CreateChatModal },
   props: {
-    chatrooms: {
-      type: Array,
-      Required: true,
-    },
-    loading: {
-      type: Boolean,
-      Required: true,
-    },
-    error: {
-      type: String,
-      Required: true,
-    },
+    chatrooms: { type: Array, required: true },
+    loading: { type: Boolean, default: false },
+    error: { type: String, default: null },
+    openChatId: { type: String, default: null },
   },
   data() {
-    return {
-      showModal: false,
-      friends: [],
-      selectedChatroomId: null,
-      localChatrooms: [],
-      searchInput: ""
-    };
+    return { showModal: false, friends: [], query: "" };
+  },
+  computed: {
+    myId() {
+      const u = this.$store.state.connectedUser;
+      return (u && u._id) || "";
+    },
+    myName() {
+      const u = this.$store.state.connectedUser;
+      return (u && u.username) || "";
+    },
+    visibleChats() {
+      return filterChats(this.chatrooms, this.query, this.myId);
+    },
   },
   async created() {
-    await this.fetchAllFriends();
-  },
-  mounted() {},
-  computed: {
-    socket() {
-      return this.$store.getters["socket/socket"];
-    },
-    searchFilteredChatrooms() {
-      return this.chatrooms.filter((chatroom) => chatroom.name.toLowerCase().includes(this.searchInput))
+    try {
+      const response = await fetchFriends();
+      this.friends = response.data;
+    } catch (error) {
+      console.error("Error fetching friends:", error);
     }
-  },
-  methods: {
-    handleSearch(query) {
-      this.searchInput = query;
-  },
-    async fetchAllFriends() {
-      try {
-        const response = await fetchFriends();
-        this.friends = response.data;
-      } catch (error) {
-        console.error("Error fetching friends:", error);
-      }
-    },
-    handleChatroomSelected(chatroomId) {
-      this.$emit("chatroom-selected", chatroomId);
-      const selectedChatroomIndex = this.localChatrooms.findIndex(
-        (chatroom) => chatroom._id === chatroomId
-      );
-      this.selectedChatroomId = this.localChatrooms[selectedChatroomIndex]._id;
-      this.localChatrooms[selectedChatroomIndex].unreadMessages = 0;
-    },
-  },
-  watch: {
-    chatrooms: {
-      immediate: true,
-      handler(newVal) {
-        this.localChatrooms = JSON.parse(JSON.stringify(newVal)); // Reactive deep copy
-      },
-    },
   },
 };
 </script>
 
 <style scoped>
 .sidebar {
-  width: 300px;
   height: 100%;
+  min-width: 0;
   background-color: var(--sunken);
   display: flex;
   flex-direction: column;
-  overflow-y: auto;
+  overflow: hidden;
 }
-.search-bar {
-  padding: 10px;
-  width: 200%;
-  text-decoration: solid;
+.list-header {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.list-title {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+.new-chat,
+.action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--brand);
+  border-radius: 18px;
+  background: var(--raised);
+  color: var(--brand-text);
+  font-weight: 600;
+  cursor: pointer;
+}
+.new-chat:hover,
+.action:hover {
+  background: var(--brand-soft);
+}
+.new-chat:focus-visible,
+.action:focus-visible,
+.search:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+.search {
+  width: 100%;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 20px;
+  background: var(--raised);
+  color: var(--ink);
 }
 .contacts {
-  overflow-y: auto;
   flex: 1;
+  min-height: 0;
+  overflow-y: auto;
 }
-
-.create-chat {
-  margin-top: 10%;
-  margin-bottom: 10%;
-  width: 200px;
-  height: 60px;
-  border: 3px solid var(--brand);
-  border-radius: 45px;
-  transition: all 0.3s;
-  cursor: pointer;
-  background: var(--raised);
-  font-size: 1.2em;
-  font-weight: 550;
+.state {
+  padding: 32px 16px;
+  text-align: center;
+  color: var(--muted);
+  overflow-wrap: anywhere;
 }
-
-.create-chat:hover {
-  background: var(--apricot);
-  color: var(--on-brand);
-  font-size: 1.3em;
+.skeleton-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+}
+.sk-avatar {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--line);
+}
+.sk-lines {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sk-line {
+  height: 12px;
+  border-radius: 6px;
+  background: var(--line);
+}
+.sk-line.short {
+  width: 60%;
 }
 </style>
