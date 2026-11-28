@@ -31,6 +31,11 @@
   --ws-skeleton-hi: var(--sunken);
 }
 
+/* Dark theme: a deep red tint so --danger text on it stays >= 4.5:1. */
+[data-theme="dark"] {
+  --ws-danger-soft: #3A1E19;
+}
+
 /*
  * .ws-scope: put on the root of a workspace screen. Maps Bootstrap's blue
  * primary (and form controls) onto the accent, and gives every focusable
