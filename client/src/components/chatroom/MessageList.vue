@@ -1,37 +1,55 @@
 <template>
-  <div ref="messageContainer" class="message-list">
-    <template v-for="row in rows">
-      <div v-if="row.kind === 'day'" :key="row.key" class="center-row">
-        <span class="day-chip">{{ row.label }}</span>
+  <div class="message-pane">
+    <div ref="messageContainer" class="message-list" @scroll.passive="onScroll">
+      <div ref="topSentinel" class="top-sentinel" aria-hidden="true"></div>
+      <div v-if="loadingOlder" class="older-chip" role="status">
+        <span class="spinner" aria-hidden="true"></span>Loading earlier messages
       </div>
-      <div v-else-if="row.kind === 'system'" :key="row.key" class="center-row">
-        <span class="system-chip">
-          <template v-if="workspaceLink(row.message)">{{ workspaceLink(row.message).before }}<router-link
-              :to="workspaceLink(row.message).to"
-              class="system-message-link"
-            >{{ workspaceLink(row.message).name }}</router-link>{{ workspaceLink(row.message).after }}</template>
-          <template v-else>{{ row.message.content }}</template>
-        </span>
+      <div v-if="loading" class="skeleton" aria-busy="true" aria-label="Loading messages">
+        <div class="skeleton-bubble sk-left"></div>
+        <div class="skeleton-bubble sk-right"></div>
+        <div class="skeleton-bubble sk-left sk-short"></div>
       </div>
-      <MessageItem
-        v-else
-        :key="row.key"
-        :row="row"
-        :participant-count="participantCount"
-        :is-group-chat="isGroupChat"
-        @copy="copyText"
-      />
-    </template>
-    <p v-if="!messages.length && chatroomId != null" class="quiet">
-      Pretty quiet here.. Write a message to your friend to lighten up the
-      conversation.
-    </p>
-    <div v-else-if="chatroomId == null" class="quiet">
-      <div class="welcome">Welcome to the<br />Leider chats Chatrooms!</div>
-      <br />
-      <br />
-      <p>Choose a friend to talk to from the list on your left :)</p>
+      <template v-for="row in rows">
+        <div v-if="row.kind === 'day'" :key="row.key" class="center-row">
+          <span class="day-chip">{{ row.label }}</span>
+        </div>
+        <div v-else-if="row.kind === 'system'" :key="row.key" class="center-row">
+          <span class="system-chip">
+            <template v-if="workspaceLink(row.message)">{{ workspaceLink(row.message).before }}<router-link
+                :to="workspaceLink(row.message).to"
+                class="system-message-link"
+              >{{ workspaceLink(row.message).name }}</router-link>{{ workspaceLink(row.message).after }}</template>
+            <template v-else>{{ row.message.content }}</template>
+          </span>
+        </div>
+        <MessageItem
+          v-else
+          :key="row.key"
+          :row="row"
+          :participant-count="participantCount"
+          :is-group-chat="isGroupChat"
+          @copy="copyText"
+        />
+      </template>
+      <p v-if="!messages.length && chatroomId != null && !loading" class="quiet">
+        Pretty quiet here.. Write a message to your friend to lighten up the
+        conversation.
+      </p>
+      <div v-else-if="chatroomId == null" class="quiet">
+        <div class="welcome">Welcome to the<br />Leider chats Chatrooms!</div>
+        <br />
+        <br />
+        <p>Choose a friend to talk to from the list on your left :)</p>
+      </div>
     </div>
+    <button
+      v-if="newCount > 0"
+      type="button"
+      class="new-pill"
+      aria-live="polite"
+      @click="jumpToBottom"
+    >&darr; {{ newCount }} new {{ newCount === 1 ? "message" : "messages" }}</button>
   </div>
 </template>
 
@@ -42,6 +60,7 @@ import { workspaceMessageParts } from "@/workspaces/chatLinks";
 import { workspacePath } from "@/workspaces/workspaceRoute";
 import { listen } from "@/chat/socketListeners";
 import { buildRows, markSeen } from "@/chat/messageRows";
+import { isNearBottom, restoredScrollTop } from "@/chat/scroll";
 
 export default {
   components: {
@@ -65,6 +84,9 @@ export default {
     return {
       messages: [],
       hasMore: false,
+      loading: false,
+      loadingOlder: false,
+      newCount: 0,
     };
   },
   computed: {
@@ -80,6 +102,10 @@ export default {
     },
   },
   mounted() {
+    this.observer = new IntersectionObserver(this.onSentinel, {
+      root: this.$refs.messageContainer,
+    });
+    this.observer.observe(this.$refs.topSentinel);
     this.unlisten = listen(this.socket, {
       newMessage: this.onNewMessage,
       messagesMarkedAsRead: this.onMessagesMarkedAsRead,
@@ -87,26 +113,82 @@ export default {
   },
   beforeDestroy() {
     if (this.unlisten) this.unlisten();
+    if (this.observer) this.observer.disconnect();
   },
   watch: {
     chatroomId: {
       immediate: true,
       async handler(newChatroomId) {
-        if (newChatroomId == null) {
-          this.messages = [];
-        }
-
+        // Never show the previous chat's messages under the new chat.
+        this.messages = [];
+        this.hasMore = false;
+        this.newCount = 0;
+        this.loading = false;
+        this.loadingOlder = false;
         await this.loadMessages(newChatroomId);
       },
     },
   },
   methods: {
     onNewMessage(message) {
-      if (message.chatRoomId === this.chatroomId) {
-        this.messages = [...this.messages, message];
-        this.$nextTick(() => {
-          this.scrollToBottom();
+      if (message.chatRoomId !== this.chatroomId) return;
+      if (this.messages.some((m) => m._id === message._id)) return;
+      const container = this.$refs.messageContainer;
+      const stick = this.isMine(message) || !container || isNearBottom(container);
+      this.messages = [...this.messages, message];
+      if (stick) {
+        this.$nextTick(() => this.scrollToBottom());
+      } else {
+        this.newCount += 1;
+      }
+    },
+    isMine(message) {
+      const me = this.$store.state.connectedUser && this.$store.state.connectedUser._id;
+      const sender = message.senderId && (message.senderId._id || message.senderId);
+      return !!me && !!sender && String(sender) === String(me);
+    },
+    onScroll() {
+      const container = this.$refs.messageContainer;
+      if (this.newCount > 0 && container && isNearBottom(container)) this.newCount = 0;
+    },
+    jumpToBottom() {
+      this.newCount = 0;
+      this.scrollToBottom();
+    },
+    onSentinel(entries) {
+      if (entries.some((e) => e.isIntersecting)) this.loadOlder();
+    },
+    recheckSentinel() {
+      // Re-fires the observer so a still-visible sentinel loads the next page.
+      if (!this.observer || !this.$refs.topSentinel) return;
+      this.observer.unobserve(this.$refs.topSentinel);
+      this.observer.observe(this.$refs.topSentinel);
+    },
+    async loadOlder() {
+      if (!this.hasMore || this.loading || this.loadingOlder || !this.messages.length) return;
+      const chatroomId = this.chatroomId;
+      const container = this.$refs.messageContainer;
+      const prevHeight = container.scrollHeight;
+      const prevTop = container.scrollTop;
+      this.loadingOlder = true;
+      try {
+        const response = await fetchChatMessages(chatroomId, {
+          before: this.messages[0].createdAt,
         });
+        if (this.chatroomId !== chatroomId) return;
+        const known = new Set(this.messages.map((m) => m._id));
+        const older = response.data.messages.filter((m) => !known.has(m._id));
+        this.messages = [...older, ...this.messages];
+        this.hasMore = response.data.hasMore;
+        this.loadingOlder = false;
+        this.$nextTick(() => {
+          container.scrollTop = restoredScrollTop(prevHeight, container.scrollHeight, prevTop);
+          this.recheckSentinel();
+        });
+      } catch (error) {
+        if (this.chatroomId !== chatroomId) return;
+        this.loadingOlder = false;
+        this.$toast.error("Couldn't load messages. Try again.");
       }
     },
     onMessagesMarkedAsRead({ chatroomId, user }) {
@@ -123,17 +205,22 @@ export default {
       return { ...parts, to: workspacePath({ workspaceId: String(message.workspaceId) }) };
     },
     async loadMessages(chatroomId) {
+      if (!chatroomId) return;
+      this.loading = true;
       try {
-        if (chatroomId) {
-          const response = await fetchChatMessages(chatroomId);
-          this.messages = response.data.messages;
-          this.hasMore = response.data.hasMore;
-          this.$nextTick(() => {
-            this.scrollToBottom();
-          });
-        }
+        const response = await fetchChatMessages(chatroomId);
+        if (this.chatroomId !== chatroomId) return;
+        this.messages = response.data.messages;
+        this.hasMore = response.data.hasMore;
+        this.loading = false;
+        this.$nextTick(() => {
+          this.scrollToBottom();
+          this.recheckSentinel();
+        });
       } catch (error) {
-        console.error("Failed to load messages:", error);
+        if (this.chatroomId !== chatroomId) return;
+        this.loading = false;
+        this.$toast.error("Couldn't load messages. Try again.");
       }
     },
     async copyText(content) {
@@ -153,9 +240,18 @@ export default {
 </script>
 
 <style scoped>
+.message-pane {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
 .message-list {
   flex: 1;
   min-width: 0;
+  min-height: 0;
   padding: 12px;
   overflow-y: auto;
   overflow-x: hidden;
@@ -210,5 +306,100 @@ export default {
   font-weight: 600;
   color: inherit;
   text-decoration: underline;
+}
+
+.top-sentinel {
+  height: 1px;
+}
+
+.older-chip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: max-content;
+  max-width: 100%;
+  margin: 0 auto 8px;
+  padding: 4px 12px;
+  font-size: 0.85em;
+  color: var(--ink);
+  background-color: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.spinner {
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--line-strong);
+  border-top-color: var(--brand);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.skeleton-bubble {
+  width: 60%;
+  height: 44px;
+  background-color: var(--sunken);
+  border-radius: 14px;
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+.sk-left {
+  align-self: flex-start;
+}
+
+.sk-right {
+  align-self: flex-end;
+  width: 45%;
+}
+
+.sk-short {
+  width: 35%;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner,
+  .skeleton-bubble {
+    animation: none;
+  }
+}
+
+.new-pill {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  max-width: calc(100% - 24px);
+  padding: 6px 14px;
+  font-size: 0.9em;
+  color: var(--on-brand);
+  background-color: var(--brand);
+  border: 0;
+  border-radius: 16px;
+  box-shadow: 0 2px 8px var(--shadow);
+  cursor: pointer;
+}
+
+.new-pill:hover {
+  background-color: var(--brand-hover);
 }
 </style>
