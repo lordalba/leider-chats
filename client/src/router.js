@@ -2,6 +2,7 @@ import Login from "./views/Login.vue";
 import VueRouter from "vue-router";
 import { pageTitle } from "./pageTitle";
 import { entryPath } from "./entryRoute";
+import { guardDecision } from "./auth/redirect";
 import store from "./store/store";
 import Register from "./views/Register.vue";
 import FriendsPage from "./views/FriendsPage.vue";
@@ -36,7 +37,7 @@ const router = new VueRouter({
       name: "Register",
       component: Register,
       meta: {
-        title: "Register",
+        title: "Sign up",
       },
     },
 
@@ -90,16 +91,10 @@ const router = new VueRouter({
   ],
 });
 
-// Pages a logged-out visitor may open; every other page needs a user.
-const PUBLIC_PATHS = ["/login", "/register", "/about"];
-
 router.beforeEach((to, from, next) => {
   document.title = pageTitle(to.meta);
-  if (!store.state.connectedUser && !PUBLIC_PATHS.includes(to.path)) {
-    next("/login");
-    return;
-  }
-  next();
+  const decision = guardDecision(to, Boolean(store.state.connectedUser));
+  decision ? next(decision) : next();
 });
 
 export default router;

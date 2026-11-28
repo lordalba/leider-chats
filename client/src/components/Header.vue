@@ -32,8 +32,8 @@
       <button v-if="loggedIn" type="button" class="header-action" @click="disconnect">
         <i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i> Log out
       </button>
-      <router-link v-else to="/login" class="header-action">
-        <i class="fa-solid fa-right-to-bracket" aria-hidden="true"></i> Log in
+      <router-link v-else :to="authAction.to" class="header-action">
+        <i :class="['fa-solid', authAction.icon]" aria-hidden="true"></i> {{ authAction.label }}
       </router-link>
     </div>
   </header>
@@ -55,6 +55,15 @@ export default {
     },
   },
   computed: {
+    // Logged-out action: the login page offers sign up, every other page
+    // offers log in. The pending redirect survives the switch.
+    authAction() {
+      const redirect = this.$route.query.redirect;
+      const link = (path) => (typeof redirect === "string" ? { path, query: { redirect } } : path);
+      return this.$route.path === "/login"
+        ? { to: link("/register"), label: "Sign up", icon: "fa-user-plus" }
+        : { to: link("/login"), label: "Log in", icon: "fa-right-to-bracket" };
+    },
     loggedIn() {
       return Boolean(this.$store.state.connectedUser);
     },
