@@ -16,5 +16,7 @@ export function resolveJwtSecret(env: NodeJS.ProcessEnv = process.env): string {
   return DEFAULT_DEV_JWT_SECRET;
 }
 
+export const JWT_EXPIRES_IN = "7d";
+
 // Resolved once at module load, so the warning is logged at most once.
 export const JWT_SECRET = resolveJwtSecret();

@@ -11,6 +11,8 @@ export const PASSWORD_MIN = 6;
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+export const isValidEmail = (email: string): boolean => EMAIL_RE.test(email);
+
 const asText = (value: unknown): string =>
   typeof value === "string" ? value.trim() : "";
 
@@ -46,7 +48,7 @@ export function validateRegistration(
 
   const nameProblem = usernameError(username);
   if (nameProblem) return { error: nameProblem };
-  if (!EMAIL_RE.test(email)) return { error: "Please enter a valid email address." };
+  if (!isValidEmail(email)) return { error: "Please enter a valid email address." };
   if (password.length < PASSWORD_MIN) {
     return { error: `Password must be at least ${PASSWORD_MIN} characters long.` };
   }

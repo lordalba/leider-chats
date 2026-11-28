@@ -2,15 +2,23 @@ import { Request, Response } from "express";
 import User from "../models/User";
 import bcrypt from "bcrypt"; // For password hashing
 import jwt from "jsonwebtoken";
-import { JWT_SECRET } from "../config/jwt";
+import { JWT_EXPIRES_IN, JWT_SECRET } from "../config/jwt";
 import {
   findUserByIdentifier,
   isEmailTaken,
   isUsernameTaken,
+  isValidEmail,
+  normalizeEmail,
+  normalizeUsername,
+  usernameError,
   validateRegistration,
 } from "../services/CredentialsService";
 
 const INVALID_CREDENTIALS = "Invalid username/email or password.";
+
+export function signToken(userId: string): string {
+  return jwt.sign({ userId }, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
+}
 
 export const registerUser = async (
   req: Request,
@@ -44,7 +52,10 @@ export const registerUser = async (
     });
     await newUser.save();
 
-    return res.status(201).json({ message: "User registered successfully." });
+    return res.status(201).json({
+      message: "User registered successfully.",
+      token: signToken(String(newUser._id)),
+    });
   } catch (error: any) {
     // Two concurrent sign-ups with the same email: the unique index catches it.
     if (error?.code === 11000) {
@@ -87,11 +98,35 @@ export const loginUser = async (
     }
 
     // Generate JWT token
-    const token = jwt.sign({ userId: user._id }, JWT_SECRET, {
-      expiresIn: "1h",
-    });
+    const token = signToken(String(user._id));
 
     return res.status(200).json({ token });
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({ message: "Server error." });
+  }
+};
+
+export const checkAvailability = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  const query = req.query || {};
+  const result: { usernameTaken?: boolean; emailTaken?: boolean } = {};
+  try {
+    if (typeof query.username === "string") {
+      const username = normalizeUsername(query.username);
+      if (!usernameError(username)) {
+        result.usernameTaken = await isUsernameTaken(username);
+      }
+    }
+    if (typeof query.email === "string") {
+      const email = normalizeEmail(query.email);
+      if (isValidEmail(email)) {
+        result.emailTaken = await isEmailTaken(email);
+      }
+    }
+    return res.status(200).json(result);
   } catch (error) {
     console.error(error);
     return res.status(500).json({ message: "Server error." });

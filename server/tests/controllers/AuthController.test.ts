@@ -2,7 +2,7 @@ import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import { Request, Response } from "express";
 import { connectTestDb, clearTestDb, disconnectTestDb } from "../helpers/db";
-import { registerUser, loginUser } from "../../src/controllers/AuthController";
+import { registerUser, loginUser, checkAvailability } from "../../src/controllers/AuthController";
 import { updateProfile } from "../../src/controllers/PersonalController";
 import User from "../../src/models/User";
 import { JWT_SECRET } from "../../src/config/jwt";
@@ -165,5 +165,44 @@ describe("updateProfile username", () => {
       { userId: String(me._id) }
     );
     expect(r.status).toBe(200);
+  });
+});
+
+describe("auth tokens", () => {
+  it("returns a token for the new user on register", async () => {
+    const r = await call(registerUser, valid);
+    expect(r.status).toBe(201);
+    const user = await User.findOne({ username: "maya" });
+    expect((jwt.verify(r.body.token, JWT_SECRET) as any).userId).toBe(String(user!._id));
+  });
+
+  it("issues 7-day tokens", async () => {
+    await seedUser();
+    const r = await call(loginUser, { identifier: "maya", password: "secret123" });
+    const { iat, exp } = jwt.decode(r.body.token) as any;
+    expect(exp - iat).toBe(7 * 24 * 3600);
+  });
+});
+
+describe("checkAvailability", () => {
+  const check = (query: Record<string, unknown>) =>
+    call(checkAvailability, {}, { query });
+
+  it("reports taken username and email case-insensitively", async () => {
+    await seedUser();
+    const r = await check({ username: "MAYA", email: "Maya@Example.com" });
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({ usernameTaken: true, emailTaken: true });
+  });
+
+  it("reports free values", async () => {
+    const r = await check({ username: "newbie", email: "new@example.com" });
+    expect(r.body).toEqual({ usernameTaken: false, emailTaken: false });
+  });
+
+  it("omits keys that were not asked or are invalid", async () => {
+    expect((await check({ username: "a@" })).body).toEqual({});
+    expect((await check({ email: "nope" })).body).toEqual({});
+    expect((await check({})).body).toEqual({});
   });
 });
