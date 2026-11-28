@@ -3,6 +3,7 @@ import { makeUser, makeChat } from "../helpers/fixtures";
 import Message from "../../src/models/chatrooms/Message";
 import ChatRoom from "../../src/models/chatrooms/ChatRoom";
 import {
+  createChatRoom,
   fetchChatMessages,
   saveChatMessage,
 } from "../../src/services/ChatRoomService";
@@ -84,5 +85,36 @@ describe("saveChatMessage", () => {
     expect(room!.lastMessage!.type).toBe("image");
     expect(room!.lastMessage!.senderName).toBe("alice");
     expect(room!.lastMessage!.timestamp).toBeInstanceOf(Date);
+  });
+});
+
+describe("createChatRoom", () => {
+  it("returns the existing direct chat instead of creating a duplicate", async () => {
+    const a = await makeUser("alice");
+    const b = await makeUser("bob");
+    const first = await createChatRoom([a._id, b._id] as any, null, null, a._id as any);
+    const second = await createChatRoom([b._id, a._id] as any, null, null, b._id as any);
+    expect(String(second._id)).toBe(String(first._id));
+    expect(await ChatRoom.countDocuments({})).toBe(1);
+  });
+
+  it("does not treat a group with the same two people as their direct chat", async () => {
+    const a = await makeUser("alice");
+    const b = await makeUser("bob");
+    const c = await makeUser("carol");
+    const group = await createChatRoom([a._id, b._id, c._id] as any, "Band", null, a._id as any);
+    expect(group.isGroupChat).toBe(true);
+    const direct = await createChatRoom([a._id, b._id] as any, null, null, a._id as any);
+    expect(String(direct._id)).not.toBe(String(group._id));
+    expect(direct.isGroupChat).toBe(false);
+  });
+
+  it("creates a new group every time", async () => {
+    const a = await makeUser("alice");
+    const b = await makeUser("bob");
+    const c = await makeUser("carol");
+    const g1 = await createChatRoom([a._id, b._id, c._id] as any, "One", null, a._id as any);
+    const g2 = await createChatRoom([a._id, b._id, c._id] as any, "Two", null, a._id as any);
+    expect(String(g1._id)).not.toBe(String(g2._id));
   });
 });

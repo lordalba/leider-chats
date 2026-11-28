@@ -91,11 +91,11 @@ const scenes = [
   ["c03-direct", async (b) => openChat(b, "bob")],
   ["c04-details", async (b) => {
     await openChat(b, "Road trip crew");
-    await b.click(".chatroom-top-bar", null, 2000);
+    await b.click(".conversation-header [aria-label='Chat details']", null, 2000);
   }],
   ["c05-new-chat", async (b) => {
     await b.nav(`${APP}/chatrooms`, 3000);
-    await b.click(".create-chat", null, 1500);
+    await b.click(".new-chat", null, 1500);
   }],
   ["c06-long-scrolled-up", async (b) => {
     await openChat(b, "Weekly sync");
@@ -110,7 +110,7 @@ const scenes = [
   }],
   ["07-chat-details", async (b) => {
     await openChat(b, "Road trip crew");
-    await b.click(".chatroom-top-bar", null, 2000);
+    await b.click(".conversation-header [aria-label='Chat details']", null, 2000);
   }],
 ];
 

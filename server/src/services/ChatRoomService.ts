@@ -4,13 +4,38 @@ import IMessage from "../types/chatrooms/IMessage";
 import IChatRoom from "../types/chatrooms/IChatRoom";
 import mongoose from "mongoose";
 
+const findOrCreateDirectChat = async (
+  a: mongoose.Types.ObjectId,
+  b: mongoose.Types.ObjectId,
+  chatCreatorId: mongoose.Types.ObjectId
+): Promise<IChatRoom> => {
+  const existing = await ChatRoom.findOne({
+    isGroupChat: false,
+    participants: { $all: [a, b], $size: 2 },
+  }).exec();
+  if (existing) return existing;
+
+  const chatRoom = new ChatRoom({
+    participants: [a, b],
+    isGroupChat: false,
+    admins: [chatCreatorId],
+  });
+  await chatRoom.save();
+  return chatRoom;
+};
+
 export const createChatRoom = async (
   participantIds: mongoose.Types.ObjectId[],
   name: string | null,
   imageUrl: string | null,
   chatCreatorId: mongoose.Types.ObjectId
 ): Promise<IChatRoom> => {
-  const isGroupChat = participantIds.length > 2 ? true : false;
+  const isGroupChat = participantIds.length > 2;
+
+  // Two people only ever share one direct chat.
+  if (!isGroupChat && participantIds.length === 2) {
+    return findOrCreateDirectChat(participantIds[0], participantIds[1], chatCreatorId);
+  }
 
   const chatRoom = new ChatRoom({
     participants: participantIds,

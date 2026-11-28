@@ -7,6 +7,7 @@
       :error="error"
       :open-chat-id="selectedChatroomId"
       @chatroom-selected="selectChatroom"
+      @chat-created="openCreatedChat"
       @retry="retryChatrooms"
     ></ChatsList>
     <div class="chat-main">
@@ -47,6 +48,7 @@
       @update:visible="onSidebarVisible"
       @chatroom-selected="selectChatroom"
       @chatroom-exited="removeChatFromList"
+      @message-participant="messageParticipant"
     />
   </div>
 </template>
@@ -55,7 +57,7 @@
 import ChatsList from "@/components/chatroom/ChatsList.vue";
 import MessageList from "@/components/chatroom/MessageList.vue";
 import ChatInput from "@/components/chatroom/ChatInput.vue";
-import { fetchChatRooms } from "@/api/ChatRoomService";
+import { createChatroom, fetchChatRooms } from "@/api/ChatRoomService";
 import store from "@/store/store";
 import { listen } from "@/chat/socketListeners";
 import ConversationHeader from "@/components/chatroom/ConversationHeader.vue";
@@ -65,6 +67,7 @@ import { chatPath, resolveOpenChat } from "@/chat/chatRoute";
 import { typingLabel } from "@/chat/composer";
 import { applyIncoming, chatPartner, chatTitle } from "@/chat/chatList";
 import { listTime } from "@/chat/format";
+import { chatParticipants, createErrorMessage } from "@/chat/newChat";
 
 export default {
   name: "chatRoom",
@@ -228,6 +231,30 @@ export default {
     },
     selectChatroom(chatroomId) {
       this.$router.push(chatPath(chatroomId));
+    },
+    // After the create endpoint answered (a new chat, or my existing direct
+    // chat). The route guard bounces ids missing from `chatrooms`, so a new
+    // chat is loaded into the list before navigating. Only a chat I didn't
+    // already have is announced to the other participants.
+    async openCreatedChat(chatId) {
+      if (!chatId) return;
+      if (!this.chatrooms.some((c) => c._id === chatId)) {
+        if (this.socket) this.socket.emit("createdChatroom", chatId);
+        await this.initializeChatrooms();
+      }
+      if (this.selectedChatroomId !== chatId) this.$router.push(chatPath(chatId));
+    },
+    // "Message" on a participant in the drawer: open (or create) our direct chat.
+    async messageParticipant(userId) {
+      const form = new FormData();
+      form.append("participants", JSON.stringify(chatParticipants([userId], this.myId)));
+      try {
+        const response = await createChatroom(form);
+        await this.openCreatedChat(response.data._id);
+      } catch (error) {
+        console.error("Failed to open the direct chat:", error);
+        this.$toast.error(createErrorMessage(error));
+      }
     },
     handleChatroomDeleted(data) {
       const chatroomIndexToRemove = this.removeChatFromList(data.chatRoomId);

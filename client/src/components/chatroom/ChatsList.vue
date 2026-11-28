@@ -49,7 +49,11 @@
       </template>
     </div>
 
-    <CreateChatModal :is-open="showModal" :friends="friends" @close="showModal = false" />
+    <CreateChatModal
+      :visible.sync="showModal"
+      :friends="friends"
+      @created="$emit('chat-created', $event)"
+    />
   </div>
 </template>
 

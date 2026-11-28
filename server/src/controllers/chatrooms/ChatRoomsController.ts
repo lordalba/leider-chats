@@ -100,9 +100,23 @@ export const createChatroom = async (
 ): Promise<Response> => {
   try {
     const { participants, name } = req.body;
-    const imageUrl = handleFileSaving(req);
-    const chat = await createChatRoom(JSON.parse(participants), name, imageUrl, new mongoose.Types.ObjectId(req.userId));
-    console.log("chatroom for send: " + JSON.stringify(chat))
+    const participantIds: string[] = JSON.parse(participants);
+    const isGroupChat = participantIds.length > 2;
+
+    // The client sends the literal "null" for an empty name field.
+    const rawName = typeof name === "string" && name !== "null" ? name.trim() : "";
+    if (isGroupChat && (rawName.length < 1 || rawName.length > 50)) {
+      return res.status(400).json({ message: "Give the group a name." });
+    }
+
+    const objectIds = participantIds.map((id) => new mongoose.Types.ObjectId(id));
+    const imageUrl = isGroupChat ? handleFileSaving(req) : null;
+    const chat = await createChatRoom(
+      objectIds,
+      isGroupChat ? rawName : null,
+      imageUrl,
+      new mongoose.Types.ObjectId(req.userId)
+    );
     return res.status(200).json(chat);
   } catch (error) {
     console.error(error);

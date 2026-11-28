@@ -2,7 +2,11 @@ import { Response } from "express";
 import { connectTestDb, clearTestDb, disconnectTestDb } from "../helpers/db";
 import { makeUser, makeChat } from "../helpers/fixtures";
 import Message from "../../src/models/chatrooms/Message";
-import { getChatMessages } from "../../src/controllers/chatrooms/ChatRoomsController";
+import ChatRoom from "../../src/models/chatrooms/ChatRoom";
+import {
+  getChatMessages,
+  createChatroom,
+} from "../../src/controllers/chatrooms/ChatRoomsController";
 
 type Captured = { status: number; body: any };
 
@@ -106,5 +110,74 @@ describe("getChatMessages", () => {
     expect(r.status).toBe(200);
     expect(r.body.messages).toHaveLength(100);
     expect(r.body.hasMore).toBe(true);
+  });
+});
+
+describe("createChatroom", () => {
+  async function people() {
+    const a = await makeUser("alice");
+    const b = await makeUser("bob");
+    const c = await makeUser("carol");
+    return { a, b, c };
+  }
+  const ids = (...us: any[]) => JSON.stringify(us.map((u) => String(u._id)));
+
+  it("returns the same direct chat when created twice", async () => {
+    const { a, b } = await people();
+    const first = await call(createChatroom, {
+      userId: String(a._id),
+      body: { participants: ids(a, b), name: "null" },
+    });
+    const second = await call(createChatroom, {
+      userId: String(a._id),
+      body: { participants: ids(a, b), name: "null" },
+    });
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(String(second.body._id)).toBe(String(first.body._id));
+    expect(first.body.name).toBeUndefined();
+    expect(await ChatRoom.countDocuments({})).toBe(1);
+  });
+
+  it("rejects a group whose name is only spaces with 400", async () => {
+    const { a, b, c } = await people();
+    const r = await call(createChatroom, {
+      userId: String(a._id),
+      body: { participants: ids(a, b, c), name: "   " },
+    });
+    expect(r.status).toBe(400);
+    expect(r.body).toEqual({ message: "Give the group a name." });
+    expect(await ChatRoom.countDocuments({})).toBe(0);
+  });
+
+  it("rejects a group with a 51-char name with 400", async () => {
+    const { a, b, c } = await people();
+    const r = await call(createChatroom, {
+      userId: String(a._id),
+      body: { participants: ids(a, b, c), name: "x".repeat(51) },
+    });
+    expect(r.status).toBe(400);
+    expect(r.body).toEqual({ message: "Give the group a name." });
+  });
+
+  it("rejects a group with the literal name \"null\" from an empty field", async () => {
+    const { a, b, c } = await people();
+    const r = await call(createChatroom, {
+      userId: String(a._id),
+      body: { participants: ids(a, b, c), name: "null" },
+    });
+    expect(r.status).toBe(400);
+  });
+
+  it("creates a group with a trimmed 50-char name", async () => {
+    const { a, b, c } = await people();
+    const name = "y".repeat(50);
+    const r = await call(createChatroom, {
+      userId: String(a._id),
+      body: { participants: ids(a, b, c), name: `  ${name}  ` },
+    });
+    expect(r.status).toBe(200);
+    expect(r.body.name).toBe(name);
+    expect(r.body.isGroupChat).toBe(true);
   });
 });

@@ -11,7 +11,7 @@ export function chatTitle(chat, myId) {
   return partner ? partner.username : "Unknown chat";
 }
 
-const fold = (s) =>
+export const fold = (s) =>
   String(s == null ? "" : s).normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 
 // Case- and accent-insensitive match on the chat title; blank query = all.
