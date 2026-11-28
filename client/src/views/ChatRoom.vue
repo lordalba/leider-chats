@@ -74,6 +74,7 @@ import store from "@/store/store";
 import { listen } from "@/chat/socketListeners";
 import ChatroomSidebar from "@/components/chatroom/ChatroomSidebar.vue";
 import { fetchWorkspaces } from "@/api/WorkspaceService";
+import { chatPath, resolveOpenChat } from "@/chat/chatRoute";
 
 export default {
   name: "chatRoom",
@@ -88,9 +89,6 @@ export default {
       chatrooms: [],
       loading: true,
       error: null,
-      prevChatroomId: null,
-      selectedChatroomId: null,
-      participantsAmount: null,
       isSidebarOpen: false,
       // Top-bar "Workspaces" button: its count, and whether it opened the drawer.
       workspaceCount: 0,
@@ -113,8 +111,45 @@ export default {
       roomDeleted: this.handleChatroomDeleted,
     });
     await this.initializeChatrooms();
+    this.openFromRoute();
+  },
+  watch: {
+    selectedChatroomId(next, prev) {
+      this.isSidebarOpen = false;
+      this.focusWorkspaces = 0;
+      this.loadWorkspaceCount();
+      if (next && this.socket) {
+        this.socket.emit(
+          "joinRoom",
+          prev,
+          next,
+          store.state.connectedUser._id
+        );
+      }
+    },
   },
   methods: {
+    // The chat in the URL may be gone (deleted, or I left it).
+    openFromRoute() {
+      const { missing } = resolveOpenChat(
+        this.chatrooms,
+        this.selectedChatroomId
+      );
+      if (missing && !this.error) {
+        this.$router.replace(chatPath());
+        this.$toast.error("That chat isn't available anymore.");
+        return;
+      }
+      if (this.selectedChatroomId && this.socket) {
+        this.socket.emit(
+          "joinRoom",
+          null,
+          this.selectedChatroomId,
+          store.state.connectedUser._id
+        );
+      }
+      this.loadWorkspaceCount();
+    },
     handleUpdatingPermissions(data) {
       const chatIndex = this.chatrooms.findIndex(
         (chatroom) => chatroom._id === data.chatRoomId
@@ -150,9 +185,7 @@ export default {
       this.removeUserFromChat(data);
 
       if (data.userId === this.$store.state.connectedUser._id) {
-        this.selectedChatroomId = null;
         this.removeChatFromList(data.chatRoomId);
-        this.isSidebarOpen = false;
       }
     },
     leaveChatRoom() {
@@ -190,21 +223,7 @@ export default {
       }
     },
     selectChatroom(chatroomId) {
-      this.isSidebarOpen = false;
-      this.prevChatroomId = this.selectedChatroomId;
-      this.selectedChatroomId = chatroomId;
-      this.participantsAmount = this.calculateParticipantsAmount();
-      this.focusWorkspaces = 0;
-      this.loadWorkspaceCount();
-
-      if (this.socket) {
-        this.socket.emit(
-          "joinRoom",
-          this.prevChatroomId,
-          this.selectedChatroomId,
-          store.state.connectedUser._id
-        );
-      }
+      this.$router.push(chatPath(chatroomId));
     },
     handleChatroomDeleted(data) {
       const chatroomIndexToRemove = this.removeChatFromList(data.chatRoomId);
@@ -224,17 +243,11 @@ export default {
       this.chatrooms.splice(chatroomIndexToRemove, 1);
 
       if (this.selectedChatroomId == chatRoomId) {
-        this.selectedChatroomId = null;
         this.isSidebarOpen = false;
+        this.$router.replace(chatPath());
       }
 
       return chatroomIndexToRemove;
-    },
-    calculateParticipantsAmount() {
-      const selected = this.chatrooms.find(
-        (chatroom) => chatroom._id === this.selectedChatroomId
-      );
-      return selected ? selected.participants.length : 0;
     },
     toggleSidebar() {
       this.isSidebarOpen = !this.isSidebarOpen;
@@ -275,6 +288,12 @@ export default {
     },
   },
   computed: {
+    selectedChatroomId() {
+      return this.$route.params.chatId || null;
+    },
+    participantsAmount() {
+      return this.selectedChatroom ? this.selectedChatroom.participants.length : 0;
+    },
     socket() {
       return this.$store.getters["socket/socket"];
     },
@@ -314,10 +333,14 @@ export default {
 <style scoped>
 .chat-room {
   display: flex;
-  height: 80vh;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
 }
 .chat-main {
   flex: 1;
+  min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
 }

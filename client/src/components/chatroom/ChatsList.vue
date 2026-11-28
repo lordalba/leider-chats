@@ -125,7 +125,7 @@ export default {
 <style scoped>
 .sidebar {
   width: 300px;
-  height: 85vh;
+  height: 100%;
   background-color: var(--sunken);
   display: flex;
   flex-direction: column;

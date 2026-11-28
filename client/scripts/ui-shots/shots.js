@@ -33,12 +33,14 @@ const slow = args.includes("--slow");
 
 const ws = (rest = "") => `${APP}/workspaces/${demo.workspaceId}${rest}`;
 
-// Opens a chat from the list. Chats are picked by card text for now; once
-// /chatrooms/:chatId routing exists, switch this one helper to
-// b.nav(APP + "/chatrooms/" + id, 3000).
+// Opens a chat by its URL, using the ids from demo.json.
+const chatIds = {
+  "Road trip crew": demo.chatId,
+  bob: demo.directChatId,
+  "Weekly sync": demo.longChatId,
+};
 async function openChat(b, text) {
-  await b.nav(`${APP}/chatrooms`, 3000);
-  await b.click(".friend-item", text, 2500);
+  await b.nav(`${APP}/chatrooms/${chatIds[text]}`, 3000);
 }
 const sendAs = (who, chatId, text) =>
   execFileSync(process.execPath, [path.join(__dirname, "send-as.js"), who, chatId, text], { stdio: "inherit" });
@@ -107,8 +109,7 @@ const scenes = [
     await b.click(".upload-trigger", null, 1000);
   }],
   ["07-chat-details", async (b) => {
-    await b.nav(`${APP}/chatrooms`, 3000);
-    await b.click(".friend-item", "Road trip crew", 2500);
+    await openChat(b, "Road trip crew");
     await b.click(".chatroom-top-bar", null, 2000);
   }],
 ];
