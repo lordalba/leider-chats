@@ -1,5 +1,5 @@
 <template>
-  <div id="app" class="app-container" :class="{ 'app--full': fullHeight }">
+  <div id="app" class="app-container" :class="{ 'app--full': fullHeight, 'app--auth': authPage }">
     <Header />
     <div class="main-content">
       <RouterView />
@@ -13,6 +13,7 @@
 import { RouterView } from "vue-router";
 import Header from "./components/Header.vue";
 import Footer from "./components/Footer.vue";
+import { AUTH_PATHS } from "./auth/redirect";
 
 export default {
   name: "App",
@@ -23,6 +24,9 @@ export default {
   computed: {
     fullHeight() {
       return Boolean(this.$route.meta && this.$route.meta.fullHeight);
+    },
+    authPage() {
+      return AUTH_PATHS.includes(this.$route.path);
     },
   },
 };
@@ -73,6 +77,14 @@ export default {
   flex: 1;
   overflow-y: auto;
   padding: 20px;
+}
+
+/* Login and sign-up: 16px side gutters on phones (spec S1). */
+@media (max-width: 480px) {
+  #app.app--auth .main-content {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
 }
 
 /* Routes with meta.fullHeight: the page fills the space under the header and

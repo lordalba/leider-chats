@@ -125,3 +125,24 @@ body {
   background: var(--brand-soft);
   color: var(--ink);
 }
+
+/* Toasts (vue-toastification): palette colors with readable text, close
+   button and progress bar. */
+.Vue-Toastification__toast {
+  color: var(--on-brand);
+}
+.Vue-Toastification__toast--success { background-color: var(--brand-strong); }
+.Vue-Toastification__toast--info { background-color: var(--cocoa); }
+.Vue-Toastification__toast--error { background-color: var(--danger); }
+.Vue-Toastification__close-button {
+  color: var(--on-brand);
+  opacity: 0.85;
+}
+.Vue-Toastification__close-button:hover,
+.Vue-Toastification__close-button:focus {
+  opacity: 1;
+}
+.Vue-Toastification__progress-bar {
+  background: var(--on-brand);
+  opacity: 0.55;
+}

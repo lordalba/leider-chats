@@ -5,7 +5,9 @@ import VueSweetalert2 from 'vue-sweetalert2';
 import store from './store/store.js'
 import router from './router.js';
 import { restoreSession } from './auth/restoreSession';
-import { clearSession } from './auth/session';
+import axios from 'axios';
+import { clearSession, handleSessionExpired, watchOtherTabs } from './auth/session';
+import { installAuthInterceptor } from './auth/httpAuth';
 import { fetchUserData } from './api/PersonalService';
 import VueRouter from 'vue-router';
 import VueHead from 'vue-head'
@@ -42,6 +44,9 @@ Vue.config.productionTip = false
 Vue.use(VueRouter);
 
 Vue.use(VueSweetalert2);
+
+installAuthInterceptor(axios, handleSessionExpired);
+watchOtherTabs();
 
 // Restore the logged-in user from the stored token before the first render,
 // so a page refresh keeps the user logged in (views read connectedUser).
