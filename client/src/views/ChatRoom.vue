@@ -13,7 +13,7 @@
         v-if="selectedChatroom"
         :chat="selectedChatroom"
         :my-id="myId"
-        :subtitle="headerSubtitle"
+        :subtitle="typingText || headerSubtitle"
         :workspace-count="workspaceCount"
         @back="goToList"
         @open-details="toggleSidebar"
@@ -29,6 +29,8 @@
       <ChatInput
         v-if="selectedChatroom"
         :chatroom-id="selectedChatroomId"
+        :chat-title="chatTitleText"
+        @typing-names="typingNames = $event"
         :admin-permission-state="selectedChatroom?.adminPermissions || false"
         :is-connected-user-admin="isConnectedUserAdminInSelectedChatroom"
       />
@@ -58,7 +60,8 @@ import ConversationHeader from "@/components/chatroom/ConversationHeader.vue";
 import ChatroomSidebar from "@/components/chatroom/ChatroomSidebar.vue";
 import { fetchWorkspaces } from "@/api/WorkspaceService";
 import { chatPath, resolveOpenChat } from "@/chat/chatRoute";
-import { chatPartner } from "@/chat/chatList";
+import { typingLabel } from "@/chat/composer";
+import { chatPartner, chatTitle } from "@/chat/chatList";
 import { format } from "date-fns";
 
 export default {
@@ -79,6 +82,7 @@ export default {
       // Top-bar "Workspaces" button: its count, and whether it opened the drawer.
       workspaceCount: 0,
       focusWorkspaces: 0,
+      typingNames: [],
     };
   },
   beforeDestroy() {
@@ -302,6 +306,12 @@ export default {
     },
     myId() {
       return this.$store.state.connectedUser._id;
+    },
+    typingText() {
+      return typingLabel(this.typingNames);
+    },
+    chatTitleText() {
+      return chatTitle(this.selectedChatroom, this.myId);
     },
     headerSubtitle() {
       const chat = this.selectedChatroom;

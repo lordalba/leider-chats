@@ -106,7 +106,7 @@ const scenes = [
   }],
   ["c07-attach-menu", async (b) => {
     await openChat(b, "Road trip crew");
-    await b.click(".upload-trigger", null, 1000);
+    await b.click(".attach-menu button", null, 1000);
   }],
   ["07-chat-details", async (b) => {
     await openChat(b, "Road trip crew");
