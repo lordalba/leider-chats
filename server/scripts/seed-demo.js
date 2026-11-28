@@ -187,9 +187,14 @@ async function main() {
     }));
     await db.collection("messages").insertMany(docs);
     const last = docs[docs.length - 1];
-    await db
-      .collection("chatrooms")
-      .updateOne({ _id: chatRoomId }, { $set: { lastMessage: { content: last.content, timestamp: last.timestamp } } });
+    const sender = Object.values(byName).find((u) => String(u._id) === String(last.senderId));
+    const lastMessage = {
+      content: last.content ?? null,
+      type: last.type,
+      senderName: sender ? sender.username : "",
+      timestamp: last.timestamp,
+    };
+    await db.collection("chatrooms").updateOne({ _id: chatRoomId }, { $set: { lastMessage } });
   };
 
   await insertMessages(chatId, [

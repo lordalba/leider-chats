@@ -84,7 +84,6 @@ export const getRelatedChatroomsWithFriend = async (
   try {
     const userId = new mongoose.Types.ObjectId(req.userId);
     const friendId = new mongoose.Types.ObjectId(req.params.friendId);
-    console.log("in ze related when userId iz: " + JSON.stringify(userId)  + " and friend " + JSON.stringify(friendId));
     const relatedChats = await fetchUsersRelatedChats(userId, friendId);
 
     return res.status(200).json(relatedChats);

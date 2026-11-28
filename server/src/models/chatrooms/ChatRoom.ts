@@ -20,6 +20,8 @@ const chatRoomSchema = new Schema<IChatRoom>(
       },
       senderName: { type: String },
       timestamp: { type: Date },
+      // Set when the message this preview describes was deleted.
+      deleted: { type: Boolean, required: false },
     },
     imageUrl: {
       type: String,

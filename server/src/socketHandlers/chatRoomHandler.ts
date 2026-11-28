@@ -42,7 +42,11 @@ const chatRoomHandler = (io: Server, socket: Socket) => {
       { $addToSet: { seenBy: userIdAsObjectId } }
     );
 
-    const user = await User.findById(userIdAsObjectId);
+    // Public fields only: this goes to everyone in the room.
+    const found = await User.findById(userIdAsObjectId).select("username profilePictureUrl").lean();
+    const user = found
+      ? { _id: found._id, username: found.username, profilePictureUrl: found.profilePictureUrl }
+      : null;
 
     io.to(chatroomId).emit("messagesMarkedAsRead", { chatroomId, user });
   });
@@ -99,6 +103,11 @@ const chatRoomHandler = (io: Server, socket: Socket) => {
       console.warn(`removeParticipantFromChat refused for socket ${socket.id}: not a chat admin`);
       return;
     }
+    // Direct chats have exactly two fixed participants (and a directKey).
+    if (await isDirectChat(chatRoomId)) {
+      console.warn(`removeParticipantFromChat refused for socket ${socket.id}: direct chat`);
+      return;
+    }
     const emitData = {
       chatRoomId,
       userId
@@ -136,6 +145,10 @@ const chatRoomHandler = (io: Server, socket: Socket) => {
       console.warn(`exitRoom refused for socket ${socket.id}: userId does not match the authenticated user`);
       return;
     }
+    if (await isDirectChat(chatRoomId)) {
+      console.warn(`exitRoom refused for socket ${socket.id}: direct chat`);
+      return;
+    }
     const systemExitMessage = await exitChatRoom(new mongoose.Types.ObjectId(chatRoomId), userId, participantName);
     io.to(chatRoomId).emit("newMessage", systemExitMessage);
     // The leaver's other tabs must stop receiving this chat's broadcasts too.
@@ -163,6 +176,15 @@ const leaveChatRoomEverywhere = (io: Server, chatRoomId: string, userId: string)
   if (inRoom) {
     inRoom.delete(userId);
     if (inRoom.size === 0) delete usersInChatRooms[chatRoomId];
+  }
+};
+
+const isDirectChat = async (chatRoomId: unknown): Promise<boolean> => {
+  try {
+    const chat = await ChatRoom.findById(toObjectId(chatRoomId)).select("isGroupChat");
+    return !!chat && chat.isGroupChat === false;
+  } catch (error) {
+    return false;
   }
 };
 

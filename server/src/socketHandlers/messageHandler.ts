@@ -47,6 +47,35 @@ const broadcastUpdated = async (io: Server, message: InstanceType<typeof Message
   return message;
 };
 
+// When the changed message is the chat's newest one, rewrite the stored
+// preview and tell online participants (no unread bump, no re-sort).
+const refreshPreviewIfNewest = async (io: Server, message: InstanceType<typeof Message>) => {
+  const newest = await Message.findOne({ chatRoomId: message.chatRoomId })
+    .sort({ createdAt: -1, _id: -1 })
+    .select("_id");
+  if (!newest || String(newest._id) !== String(message._id)) return;
+  const sender = message.senderId as unknown as { username?: string } | null;
+  const lastMessage = message.deletedAt
+    ? {
+        content: null,
+        type: message.type,
+        senderName: sender?.username ?? "",
+        timestamp: message.timestamp,
+        deleted: true,
+      }
+    : {
+        content: message.content ?? null,
+        type: message.type,
+        senderName: sender?.username ?? "",
+        timestamp: message.timestamp,
+      };
+  await ChatRoom.updateOne({ _id: message.chatRoomId }, { lastMessage });
+  await emitToOnlineParticipants(io, String(message.chatRoomId), "chatPreviewUpdated", {
+    chatRoomId: String(message.chatRoomId),
+    lastMessage,
+  });
+};
+
 const messageHandler = (io: Server, socket: Socket) => {
   socket.on("sendMessage", async (message) => {
     const { chatRoomId, senderId, content, type, fileName, mediaUrl } = message || {};
@@ -62,6 +91,11 @@ const messageHandler = (io: Server, socket: Socket) => {
       !(await canSendMessage(socket, chatRoomId))
     ) {
       console.warn(`sendMessage refused for socket ${socket.id}: not allowed to post in this chat`);
+      return;
+    }
+    // Same cap as editing, so every sent message stays editable.
+    if (typeof content === "string" && content.trim().length > MAX_MESSAGE_LENGTH) {
+      console.warn(`sendMessage refused for socket ${socket.id}: content longer than ${MAX_MESSAGE_LENGTH} characters`);
       return;
     }
 
@@ -121,6 +155,7 @@ const messageHandler = (io: Server, socket: Socket) => {
       message.editedAt = new Date();
       await message.save();
       reply({ ok: true, data: await broadcastUpdated(io, message) });
+      await refreshPreviewIfNewest(io, message);
     } catch (error) {
       console.error("editMessage failed:", error);
       reply({ ok: false, error: "server_error" });
@@ -139,12 +174,14 @@ const messageHandler = (io: Server, socket: Socket) => {
         reply({ ok: false, error: "forbidden" });
         return;
       }
-      if (!message.deletedAt) {
+      const firstDelete = !message.deletedAt;
+      if (firstDelete) {
         message.deletedAt = new Date();
         message.set({ content: null, mediaUrl: null, fileName: null });
         await message.save();
       }
       reply({ ok: true, data: await broadcastUpdated(io, message) });
+      if (firstDelete) await refreshPreviewIfNewest(io, message);
     } catch (error) {
       console.error("deleteMessage failed:", error);
       reply({ ok: false, error: "server_error" });
@@ -162,34 +199,40 @@ const messageHandler = (io: Server, socket: Socket) => {
   });
 };
 
+// Deliver an event to every socket of every online participant of a chat.
+const emitToOnlineParticipants = async (
+  io: Server,
+  chatroomId: string,
+  event: string,
+  payload: unknown
+) => {
+  const allChatroomUsers = await ChatRoom.findById(chatroomId);
+  if (!allChatroomUsers) return;
+
+  const onlineUsers = allChatroomUsers.participants.filter((userId) =>
+    OnlineUserService.isUserOnline(String(userId))
+  );
+  onlineUsers.forEach((userId) => {
+    const socketIds = OnlineUserService.getUserSockets(String(userId));
+    if (socketIds) {
+      socketIds.forEach((socketId) => {
+        io.to(socketId).emit(event, payload);
+      });
+    }
+  });
+};
+
 const handleUpdatingAllOnlineUsers = async (
   chatroomId: string,
   senderId: string,
   io: Server,
   lastMessage: unknown
 ) => {
-  const allChatroomUsers = await ChatRoom.findById(chatroomId);
-
-  if (allChatroomUsers) {
-    const onlineUsers = allChatroomUsers.participants.filter((userId) =>
-      OnlineUserService.isUserOnline(String(userId))
-    );
-
-    if (onlineUsers) {
-      onlineUsers.forEach((userId) => {
-        const socketIds = OnlineUserService.getUserSockets(String(userId));
-        if (socketIds) {
-          socketIds.forEach((socketId) => {
-            io.to(socketId).emit("newChatMessage", {
-              chatRoomId: chatroomId,
-              senderId,
-              lastMessage,
-            });
-          });
-        }
-      });
-    }
-  }
+  await emitToOnlineParticipants(io, chatroomId, "newChatMessage", {
+    chatRoomId: chatroomId,
+    senderId,
+    lastMessage,
+  });
 };
 
 export default messageHandler;

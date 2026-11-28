@@ -19,6 +19,7 @@ export default interface IChatRoom extends Document {
     type: MessageType;
     senderName: string;
     timestamp: Date;
+    deleted?: boolean;
   };
   admins: mongoose.Types.ObjectId[];
   adminPermissions: boolean;
