@@ -28,6 +28,8 @@
         :chatroom-id="selectedChatroomId"
         :participant-count="participantCount"
         :is-group-chat="isSelectedChatroomGroupChat"
+        @edit-message="editingMessage = $event"
+        @message-deleted="onMessageDeleted"
       />
       <ChatInput
         v-if="selectedChatroom"
@@ -36,6 +38,9 @@
         @typing-names="typingNames = $event"
         :admin-permission-state="selectedChatroom?.adminPermissions || false"
         :is-connected-user-admin="isConnectedUserAdminInSelectedChatroom"
+        :editing="editingMessage"
+        @edit-done="editingMessage = null"
+        @edit-cancel="editingMessage = null"
       />
     </div>
 
@@ -90,6 +95,8 @@ export default {
       typingNames: [],
       // "Message" on a participant is in flight: ignore repeat clicks.
       openingDirectChat: false,
+      // The message the composer is editing (MessageList -> ChatInput).
+      editingMessage: null,
     };
   },
   beforeDestroy() {
@@ -112,6 +119,7 @@ export default {
   },
   watch: {
     selectedChatroomId(next, prev) {
+      this.editingMessage = null;
       this.isSidebarOpen = false;
       this.focusWorkspaces = 0;
       // While loading, openFromRoute does the check and the join.
@@ -230,6 +238,11 @@ export default {
       this.loading = true;
       await this.initializeChatrooms();
       this.openFromRoute();
+    },
+    onMessageDeleted(messageId) {
+      if (this.editingMessage && this.editingMessage._id === messageId) {
+        this.editingMessage = null;
+      }
     },
     selectChatroom(chatroomId) {
       this.$router.push(chatPath(chatroomId));

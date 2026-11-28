@@ -123,6 +123,10 @@ export const fetchChatMessages = async (
 
   const hasMore = rows.length > limit;
   const messages = rows.slice(0, limit).reverse();
+  // A deleted message keeps its place in the history but never its payload.
+  messages.forEach((m) => {
+    if (m.deletedAt) m.set({ content: null, mediaUrl: null, fileName: null });
+  });
 
   return { messages, hasMore };
 };

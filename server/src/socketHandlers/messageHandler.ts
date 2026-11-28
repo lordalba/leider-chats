@@ -4,9 +4,44 @@ import { saveChatMessage } from "../services/ChatRoomService";
 import { usersInChatRooms } from "./chatRoomHandler";
 import { OnlineUserService } from "../services/OnlineUserService";
 import ChatRoom from "../models/chatrooms/ChatRoom";
+import Message from "../models/chatrooms/Message";
 import { canSendMessage, refuseUnauthenticated } from "./chatAuth";
 
 const CLIENT_MESSAGE_TYPES: unknown[] = ["text", "voice", "image", "location", "file"];
+export const MAX_MESSAGE_LENGTH = 4000;
+
+type Ack = (response: { ok: true; data: unknown } | { ok: false; error: string }) => void;
+
+// Load a message the authenticated socket user sent, or answer the ack with
+// the reason it can't be changed. Returns null when an error was sent.
+const loadOwnMessage = async (socket: Socket, event: string, messageId: unknown, ack: Ack) => {
+  if (refuseUnauthenticated(socket, event)) {
+    ack({ ok: false, error: "forbidden" });
+    return null;
+  }
+  if (typeof messageId !== "string" || !mongoose.isValidObjectId(messageId)) {
+    ack({ ok: false, error: "not_found" });
+    return null;
+  }
+  const message = await Message.findById(messageId);
+  if (!message) {
+    ack({ ok: false, error: "not_found" });
+    return null;
+  }
+  if (String(message.senderId) !== String(socket.data.userId)) {
+    console.warn(`${event} refused for socket ${socket.id}: not the sender`);
+    ack({ ok: false, error: "forbidden" });
+    return null;
+  }
+  return message;
+};
+
+const broadcastUpdated = async (io: Server, message: InstanceType<typeof Message>) => {
+  await message.populate("senderId", "username profilePictureUrl");
+  await message.populate("seenBy", "username profilePictureUrl");
+  io.to(String(message.chatRoomId)).emit("messageUpdated", message);
+  return message;
+};
 
 const messageHandler = (io: Server, socket: Socket) => {
   socket.on("sendMessage", async (message) => {
@@ -54,6 +89,49 @@ const messageHandler = (io: Server, socket: Socket) => {
         senderName: (messageToSend.senderId as any)?.username ?? "",
         timestamp: messageToSend.timestamp,
       });
+    }
+  });
+
+  socket.on("editMessage", async (messageId: unknown, content: unknown, ack: unknown) => {
+    if (typeof ack !== "function") return;
+    const reply = ack as Ack;
+    try {
+      const message = await loadOwnMessage(socket, "editMessage", messageId, reply);
+      if (!message) return;
+      if (message.type !== ("text" as unknown) || message.deletedAt) {
+        reply({ ok: false, error: "forbidden" });
+        return;
+      }
+      const text = typeof content === "string" ? content.trim() : "";
+      if (text === "" || text.length > MAX_MESSAGE_LENGTH) {
+        reply({ ok: false, error: "invalid" });
+        return;
+      }
+      message.content = text;
+      message.editedAt = new Date();
+      await message.save();
+      reply({ ok: true, data: await broadcastUpdated(io, message) });
+    } catch (error) {
+      console.error("editMessage failed:", error);
+      reply({ ok: false, error: "server_error" });
+    }
+  });
+
+  socket.on("deleteMessage", async (messageId: unknown, ack: unknown) => {
+    if (typeof ack !== "function") return;
+    const reply = ack as Ack;
+    try {
+      const message = await loadOwnMessage(socket, "deleteMessage", messageId, reply);
+      if (!message) return;
+      if (!message.deletedAt) {
+        message.deletedAt = new Date();
+        message.set({ content: null, mediaUrl: null, fileName: null });
+        await message.save();
+      }
+      reply({ ok: true, data: await broadcastUpdated(io, message) });
+    } catch (error) {
+      console.error("deleteMessage failed:", error);
+      reply({ ok: false, error: "server_error" });
     }
   });
 

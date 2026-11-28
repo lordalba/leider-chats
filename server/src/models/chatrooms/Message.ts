@@ -34,6 +34,10 @@ const MessageSchema = new Schema<IMessage>(
       ref: "Workspace",
       required: false,
     },
+    // Set when the sender edits a text message.
+    editedAt: { type: Date, required: false },
+    // Set when the sender deletes a message; content/mediaUrl/fileName are nulled.
+    deletedAt: { type: Date, required: false },
     seenBy: [
       {
         type: Schema.Types.ObjectId,

@@ -30,6 +30,8 @@
           :participant-count="participantCount"
           :is-group-chat="isGroupChat"
           @copy="copyText"
+          @edit="$emit('edit-message', $event)"
+          @delete="deleteMessage"
           @open-image="viewerImage = $event"
         />
       </template>
@@ -64,6 +66,9 @@ import { workspacePath } from "@/workspaces/workspaceRoute";
 import { listen } from "@/chat/socketListeners";
 import { buildRows, markSeen } from "@/chat/messageRows";
 import { isNearBottom, restoredScrollTop } from "@/chat/scroll";
+import { replaceMessage } from "@/chat/messageActions";
+import { emitWithAck } from "@/workspaces/socketCall";
+import { confirmDanger } from "@/workspaces/confirm";
 
 export default {
   components: {
@@ -114,6 +119,7 @@ export default {
     this.unlisten = listen(this.socket, {
       newMessage: this.onNewMessage,
       messagesMarkedAsRead: this.onMessagesMarkedAsRead,
+      messageUpdated: this.onMessageUpdated,
     });
   },
   beforeDestroy() {
@@ -145,6 +151,26 @@ export default {
         this.$nextTick(() => this.scrollToBottom());
       } else {
         this.newCount += 1;
+      }
+    },
+    onMessageUpdated(message) {
+      if (!message || String(message.chatRoomId) !== String(this.chatroomId)) return;
+      this.messages = replaceMessage(this.messages, message);
+    },
+    async deleteMessage(message, returnFocus) {
+      const ok = await confirmDanger(this.$bvModal, {
+        title: "Delete message",
+        message: "Delete this message for everyone?",
+        okTitle: "Delete",
+        returnFocus,
+      });
+      if (!ok) return;
+      try {
+        const updated = await emitWithAck(this.socket, "deleteMessage", message._id);
+        if (updated) this.onMessageUpdated(updated);
+        this.$emit("message-deleted", message._id);
+      } catch (error) {
+        this.$toast.error("Couldn't delete the message. Try again.");
       }
     },
     isMine(message) {

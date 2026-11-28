@@ -1,5 +1,17 @@
 <template>
   <div v-if="chatroomId" class="chat-input">
+    <div v-if="isEditing && canUserSendMessage" class="edit-bar">
+      <i class="fa-solid fa-pen" aria-hidden="true"></i>
+      <span class="edit-bar-text">Editing message · Esc to cancel</span>
+      <button
+        type="button"
+        class="edit-cancel"
+        aria-label="Cancel editing"
+        @click="cancelEdit"
+      >
+        <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+      </button>
+    </div>
     <div v-if="!canUserSendMessage" class="only-admins">
       Only admins can send messages in this group.
     </div>
@@ -12,6 +24,7 @@
         @change="handleFileSelection"
       />
       <b-dropdown
+        v-if="!isEditing"
         class="attach-menu"
         dropup
         no-caret
@@ -38,15 +51,19 @@
         v-model="messageText"
         @input="onInput"
         @keydown.enter="onEnter"
+        @keydown.esc="onEsc"
       ></textarea>
       <button
         type="button"
         class="send-button"
-        aria-label="Send"
-        :disabled="!sendable"
-        @click="sendMessage"
+        :aria-label="isEditing ? 'Save edit' : 'Send'"
+        :disabled="!sendable || savingEdit"
+        @click="submit"
       >
-        <i class="fa-solid fa-paper-plane" aria-hidden="true"></i>
+        <i
+          :class="['fa-solid', isEditing ? 'fa-check' : 'fa-paper-plane']"
+          aria-hidden="true"
+        ></i>
       </button>
     </div>
 
@@ -94,6 +111,8 @@
 <script>
 import { uploadMessageMedia } from "@/api/MediaService";
 import store from "@/store/store";
+import { emitWithAck } from "@/workspaces/socketCall";
+import { editErrorMessage } from "@/chat/messageActions";
 import { listen } from "@/chat/socketListeners";
 import {
   messageTypeForFile,
@@ -109,6 +128,8 @@ export default {
     chatTitle: { type: String, default: "this chat" },
     adminPermissionState: { type: Boolean, required: false },
     isConnectedUserAdmin: { type: Boolean, required: false },
+    // The message being edited (set by ChatRoom from MessageList), or null.
+    editing: { type: Object, default: null },
   },
   data() {
     return {
@@ -120,6 +141,9 @@ export default {
       showFilePreview: false,
       uploading: false,
       typers: {},
+      // The draft set aside while editing; null when not in edit mode.
+      savedDraft: null,
+      savingEdit: false,
     };
   },
   mounted() {
@@ -162,10 +186,61 @@ export default {
     onEnter(e) {
       if (!isSendKey(e)) return;
       e.preventDefault();
-      this.sendMessage();
+      this.submit();
+    },
+    onEsc(e) {
+      if (!this.isEditing) return;
+      e.preventDefault();
+      this.cancelEdit();
+    },
+    submit() {
+      if (this.isEditing) this.saveEdit();
+      else this.sendMessage();
+    },
+    startEdit(message) {
+      if (this.savedDraft === null) this.savedDraft = this.messageText;
+      this.messageText = message.content || "";
+      this.$nextTick(() => {
+        this.autoGrow();
+        const el = this.$refs.textarea;
+        if (!el) return;
+        el.focus();
+        el.setSelectionRange(el.value.length, el.value.length);
+      });
+    },
+    endEdit() {
+      if (this.savedDraft === null) return;
+      this.messageText = this.savedDraft;
+      this.savedDraft = null;
+      this.$nextTick(this.autoGrow);
+    },
+    cancelEdit() {
+      this.endEdit();
+      this.$emit("edit-cancel");
+    },
+    async saveEdit() {
+      const message = this.editing;
+      if (!message || !this.sendable || this.savingEdit) return;
+      const text = this.messageText.trim();
+      if (text === String(message.content || "").trim()) {
+        this.cancelEdit();
+        return;
+      }
+      this.savingEdit = true;
+      try {
+        const updated = await emitWithAck(this.socket, "editMessage", message._id, text);
+        if (this.editing !== message) return;
+        this.endEdit();
+        this.$emit("edit-done", updated);
+      } catch (error) {
+        this.$toast.error(editErrorMessage(error && error.message));
+      } finally {
+        this.savingEdit = false;
+      }
     },
     onInput() {
       this.autoGrow();
+      if (this.isEditing) return;
       const now = Date.now();
       if (!shouldEmitTyping(now, this.lastTypingSentAt)) return;
       this.lastTypingSentAt = now;
@@ -287,6 +362,9 @@ export default {
     canUserSendMessage() {
       return !this.adminPermissionState || this.isConnectedUserAdmin;
     },
+    isEditing() {
+      return !!this.editing;
+    },
     sendable() {
       return canSend(this.messageText, false);
     },
@@ -296,10 +374,19 @@ export default {
   },
   watch: {
     chatroomId(newId, oldId) {
-      if (oldId) this.$set(this.drafts, oldId, this.messageText);
+      // Switching chats cancels edit mode; the set-aside draft is what's kept.
+      const wasEditing = this.savedDraft !== null;
+      const oldText = wasEditing ? this.savedDraft : this.messageText;
+      this.savedDraft = null;
+      if (oldId) this.$set(this.drafts, oldId, oldText);
       this.messageText = (newId && this.drafts[newId]) || "";
       this.clearTypers();
       this.$nextTick(this.autoGrow);
+      if (wasEditing) this.$emit("edit-cancel");
+    },
+    editing(next) {
+      if (next) this.startEdit(next);
+      else this.endEdit();
     },
   },
 };
@@ -311,6 +398,40 @@ export default {
   padding: 8px 10px;
   border-top: 1px solid var(--line);
   background: var(--surface);
+}
+
+.edit-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  padding: 4px 4px 4px 12px;
+  font-size: 0.85em;
+  color: var(--ink);
+  background: var(--sunken);
+  border-left: 3px solid var(--brand);
+  border-radius: 8px;
+}
+
+.edit-bar-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.edit-cancel {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+}
+
+.edit-cancel:hover,
+.edit-cancel:focus-visible {
+  color: var(--ink);
+  background: var(--line);
 }
 
 .composer-row {

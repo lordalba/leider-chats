@@ -13,7 +13,9 @@
       <div v-if="isGroupChat && !row.mine && row.showSender" class="sender-name">{{ sender.username }}</div>
       <div class="bubble-line">
         <div :class="['bubble', row.mine ? 'bubble-mine' : 'bubble-theirs']">
-          <template v-if="message.type === 'text'"><span class="text"><template v-for="(part, i) in parts"><a v-if="part.kind === 'link'" :key="i" :href="part.href" target="_blank" rel="noopener noreferrer">{{ part.value }}</a><template v-else>{{ part.value }}</template></template></span></template>
+          <template v-if="deleted"><span class="deleted-text">This message was deleted</span></template>
+
+          <template v-else-if="message.type === 'text'"><span class="text"><template v-for="(part, i) in parts"><a v-if="part.kind === 'link'" :key="i" :href="part.href" target="_blank" rel="noopener noreferrer">{{ part.value }}</a><template v-else>{{ part.value }}</template></template></span></template>
 
           <template v-else-if="message.type === 'image'">
             <div class="media-content">
@@ -70,8 +72,8 @@
             </div>
           </template>
 
-          <span class="meta"><span class="time">{{ time }}</span><span
-              v-if="row.mine"
+          <span class="meta"><span v-if="edited" class="edited">edited</span><span class="time">{{ time }}</span><span
+              v-if="row.mine && !deleted"
               class="ticks"
               :title="state === 'seen' ? 'Seen by everyone' : 'Sent'"
               role="img"
@@ -79,7 +81,8 @@
             ><i :class="['fa-solid', 'fa-check', { seen: state === 'seen' }]"></i><i v-if="state === 'seen'" class="fa-solid fa-check seen"></i></span></span>
         </div>
         <b-dropdown
-          v-if="canCopy || row.mine"
+          v-if="!deleted && (canCopy || row.mine)"
+          ref="menu"
           class="msg-menu"
           variant="link"
           size="sm"
@@ -94,7 +97,9 @@
             <span class="sr-only">Message actions</span>
           </template>
           <b-dropdown-item-button v-if="canCopy" @click="$emit('copy', message.content)">Copy text</b-dropdown-item-button>
+          <b-dropdown-item-button v-if="editable" @click="$emit('edit', message)">Edit</b-dropdown-item-button>
           <b-dropdown-item-button v-if="row.mine" @click="openDetails">Message info</b-dropdown-item-button>
+          <b-dropdown-item-button v-if="deletable" variant="danger" @click="askDelete">Delete</b-dropdown-item-button>
         </b-dropdown>
       </div>
     </div>
@@ -114,6 +119,7 @@ import MessageDetailsModal from "./MessageDetailsModal.vue";
 import UserAvatar from "@/components/workspaces/UserAvatar.vue";
 import { linkify, middleTruncate, fileExtension, parseLatLon } from "@/chat/format";
 import { seenState } from "@/chat/messageRows";
+import { canEdit, canDelete, isDeleted } from "@/chat/messageActions";
 import L from "leaflet";
 import markerIcon from "leaflet/dist/images/marker-icon.png";
 import markerIconRetina from "leaflet/dist/images/marker-icon-2x.png";
@@ -157,8 +163,24 @@ export default {
     parts() {
       return linkify(this.message.content);
     },
+    myId() {
+      const me = this.$store.state.connectedUser;
+      return me && me._id;
+    },
+    deleted() {
+      return isDeleted(this.message);
+    },
+    edited() {
+      return !!this.message.editedAt && !this.deleted;
+    },
+    editable() {
+      return this.row.mine && canEdit(this.message, this.myId);
+    },
+    deletable() {
+      return this.row.mine && canDelete(this.message, this.myId);
+    },
     canCopy() {
-      return this.message.type === "text";
+      return this.message.type === "text" && !this.deleted;
     },
     state() {
       return seenState(this.message, this.participantCount);
@@ -193,6 +215,12 @@ export default {
     }
   },
   methods: {
+    askDelete() {
+      // The dropdown is closed by now; return focus to its toggle afterwards.
+      const menu = this.$refs.menu;
+      const toggle = menu && menu.$refs && menu.$refs.toggle;
+      this.$emit("delete", this.message, toggle || undefined);
+    },
     openDetails() {
       this.showMessageDetails = true;
       this.$emit("show-details", this.message);
@@ -327,6 +355,15 @@ export default {
 
 .ticks {
   margin-left: 4px;
+}
+
+.edited {
+  margin-right: 4px;
+}
+
+.deleted-text {
+  color: var(--muted);
+  font-style: italic;
 }
 
 .ticks .fa-check.seen {
