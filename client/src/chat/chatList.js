@@ -46,6 +46,14 @@ export function applyIncoming(chats, event, { myId, openChatId }) {
   return sortByActivity(next);
 }
 
+// Applies a `chatPreviewUpdated` event (the newest message was edited or
+// deleted): swaps lastMessage only, no unread bump, no re-sort. Unknown chat
+// id: returns `chats` itself.
+export function applyPreviewUpdate(chats, event) {
+  if (!event || !chats.some((c) => c._id === event.chatRoomId)) return chats;
+  return chats.map((c) => (c._id === event.chatRoomId ? { ...c, lastMessage: event.lastMessage } : c));
+}
+
 const MEDIA_LABELS = { image: "Photo", voice: "Voice message", location: "Location", file: "File" };
 
 // "Mine" is decided by lastMessage.senderName === myName (works for the list
@@ -54,7 +62,7 @@ const MEDIA_LABELS = { image: "Photo", voice: "Voice message", location: "Locati
 export function previewText(lastMessage, { isGroup, myName } = {}) {
   if (!lastMessage) return "";
   const type = lastMessage.type || "text";
-  const body = MEDIA_LABELS[type] || lastMessage.content || "";
+  const body = lastMessage.deleted ? "Message deleted" : MEDIA_LABELS[type] || lastMessage.content || "";
   if (!body) return "";
   if (type === "system") return body;
   const sender = lastMessage.senderName;

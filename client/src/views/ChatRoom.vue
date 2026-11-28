@@ -69,9 +69,9 @@ import { listen } from "@/chat/socketListeners";
 import ConversationHeader from "@/components/chatroom/ConversationHeader.vue";
 import ChatroomSidebar from "@/components/chatroom/ChatroomSidebar.vue";
 import { fetchWorkspaces } from "@/api/WorkspaceService";
-import { chatPath, resolveOpenChat } from "@/chat/chatRoute";
+import { chatPath, resolveOpenChat, roomTransition } from "@/chat/chatRoute";
 import { typingLabel } from "@/chat/composer";
-import { applyIncoming, chatPartner, chatTitle } from "@/chat/chatList";
+import { applyIncoming, applyPreviewUpdate, chatPartner, chatTitle, sortByActivity } from "@/chat/chatList";
 import { listTime } from "@/chat/format";
 import { chatParticipants, createErrorMessage } from "@/chat/newChat";
 
@@ -98,10 +98,13 @@ export default {
       openingDirectChat: false,
       // The message the composer is editing (MessageList -> ChatInput).
       editingMessage: null,
+      // The chat whose socket room I joined (read receipts count me as present).
+      joinedChatId: null,
     };
   },
   beforeDestroy() {
     if (this.unlisten) this.unlisten();
+    this.syncJoinedRoom(null);
   },
   async mounted() {
     // Bind before awaiting so a quick unmount can't leave listeners behind.
@@ -113,6 +116,7 @@ export default {
       "remove-user-from-chat": this.handleUserChatRemoval,
       userExitedChatroom: this.removeUserFromChat,
       newChatMessage: this.handleNewMessage,
+      chatPreviewUpdated: this.handlePreviewUpdated,
       roomDeleted: this.handleChatroomDeleted,
     });
     await this.initializeChatrooms();
@@ -123,23 +127,19 @@ export default {
     canPostInSelectedChatroom(canPost) {
       if (!canPost) this.editingMessage = null;
     },
-    selectedChatroomId(next, prev) {
+    selectedChatroomId(next) {
       this.editingMessage = null;
       this.isSidebarOpen = false;
       this.focusWorkspaces = 0;
       // While loading, openFromRoute does the check and the join.
       if (this.loading) return;
-      if (!this.ensureChatAvailable()) return;
+      if (!this.ensureChatAvailable()) {
+        this.syncJoinedRoom(null);
+        return;
+      }
       this.loadWorkspaceCount();
       this.markChatRead(next);
-      if (next && this.socket) {
-        this.socket.emit(
-          "joinRoom",
-          prev,
-          next,
-          store.state.connectedUser._id
-        );
-      }
+      this.syncJoinedRoom(next);
     },
   },
   methods: {
@@ -159,15 +159,22 @@ export default {
     openFromRoute() {
       if (!this.ensureChatAvailable()) return;
       this.markChatRead(this.selectedChatroomId);
-      if (this.selectedChatroomId && this.socket) {
-        this.socket.emit(
-          "joinRoom",
-          null,
-          this.selectedChatroomId,
-          store.state.connectedUser._id
-        );
-      }
+      this.syncJoinedRoom(this.selectedChatroomId);
       this.loadWorkspaceCount();
+    },
+    // Leave the room I'm in (if it isn't `nextId`) and join `nextId` (or none).
+    // Without a socket nothing is emitted and nothing counts as joined.
+    syncJoinedRoom(nextId) {
+      const { leave, join } = roomTransition(this.joinedChatId, nextId);
+      const me = store.state.connectedUser && store.state.connectedUser._id;
+      if (leave) {
+        if (this.socket && me) this.socket.emit("leaveRoom", leave, me);
+        this.joinedChatId = null;
+      }
+      if (join && this.socket && me) {
+        this.socket.emit("joinRoom", null, join, me);
+        this.joinedChatId = join;
+      }
     },
     handleUpdatingPermissions(data) {
       const chatIndex = this.chatrooms.findIndex(
@@ -193,12 +200,15 @@ export default {
       const chatIndex = this.chatrooms.findIndex(
         (chatroom) => chatroom._id === data.chatRoomId
       );
+      if (chatIndex === -1) return;
 
       const participantIndex = this.chatrooms[chatIndex].participants.findIndex(
         (participant) => participant._id === data.userId
       );
 
-      this.chatrooms[chatIndex].participants.splice(participantIndex, 1);
+      if (participantIndex !== -1) {
+        this.chatrooms[chatIndex].participants.splice(participantIndex, 1);
+      }
     },
     handleUserChatRemoval(data) {
       this.removeUserFromChat(data);
@@ -207,19 +217,10 @@ export default {
         this.removeChatFromList(data.chatRoomId);
       }
     },
-    leaveChatRoom() {
-      if (this.selectedChatroomId && this.socket) {
-        this.socket.emit(
-          "leaveRoom",
-          this.selectedChatroomId,
-          store.state.connectedUser._id
-        );
-      }
-    },
     async initializeChatrooms() {
       try {
         const response = await fetchChatRooms();
-        this.chatrooms = response.data;
+        this.chatrooms = sortByActivity(response.data || []);
       } catch (err) {
         this.error = "Failed to load chatrooms";
         console.error(err);
@@ -232,6 +233,10 @@ export default {
         myId: this.myId,
         openChatId: this.selectedChatroomId,
       });
+    },
+    // The newest message was edited or deleted: new preview, same order and unread.
+    handlePreviewUpdated(data) {
+      this.chatrooms = applyPreviewUpdate(this.chatrooms, data);
     },
     // Opening a chat marks it read (the server does the same on joinRoom).
     markChatRead(chatId) {
@@ -281,21 +286,23 @@ export default {
       }
     },
     handleChatroomDeleted(data) {
-      const chatroomIndexToRemove = this.removeChatFromList(data.chatRoomId);
-      const deletedRoomName = this.chatrooms[chatroomIndexToRemove].name;
+      // Read the name before the chat leaves the list.
+      const chat = this.chatrooms.find((c) => c._id === data.chatRoomId);
+      const name = chat ? chatTitle(chat, this.myId) : "A chat";
+      this.removeChatFromList(data.chatRoomId);
 
-      data.deleter == this.$store.state.connectedUser._id
-        ? this.$toast.warning(`You deleted Chatroom ${deletedRoomName}`)
-        : this.$toast.warning(
-            `Chatroom ${deletedRoomName} was deleted by Admin`
-          );
+      String(data.deleter) === String(this.myId)
+        ? this.$toast.warning(`You deleted ${name}.`)
+        : this.$toast.warning(`${name} was deleted by an admin.`);
     },
     removeChatFromList(chatRoomId) {
       const chatroomIndexToRemove = this.chatrooms.findIndex(
         (chatroom) => chatroom._id === chatRoomId
       );
 
-      this.chatrooms.splice(chatroomIndexToRemove, 1);
+      if (chatroomIndexToRemove !== -1) {
+        this.chatrooms.splice(chatroomIndexToRemove, 1);
+      }
 
       if (this.selectedChatroomId == chatRoomId) {
         this.isSidebarOpen = false;

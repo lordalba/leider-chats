@@ -8,3 +8,12 @@ export function resolveOpenChat(chats, chatId) {
   const chat = (chats || []).find((c) => c._id === chatId) || null;
   return { chat, missing: !chat };
 }
+
+// Which socket rooms to leave and join when the open chat changes from
+// `joinedId` (the room I'm in, or null) to `nextId` (or null for none).
+export function roomTransition(joinedId, nextId) {
+  const joined = joinedId || null;
+  const next = nextId || null;
+  if (joined === next) return { leave: null, join: null };
+  return { leave: joined, join: next };
+}

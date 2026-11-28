@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { chatPartner, chatTitle, filterChats, sortByActivity, applyIncoming, previewText, unreadLabel } from "../src/chat/chatList";
+import { chatPartner, chatTitle, filterChats, sortByActivity, applyIncoming, applyPreviewUpdate, previewText, unreadLabel } from "../src/chat/chatList";
 
 const me = { _id: "me", username: "Me" };
 const bob = { _id: "bob", username: "Bob" };
@@ -112,5 +112,32 @@ describe("unreadLabel", () => {
     expect(unreadLabel(1)).toBe("1");
     expect(unreadLabel(99)).toBe("99");
     expect(unreadLabel(100)).toBe("99+");
+  });
+});
+
+describe("previewText for a deleted message", () => {
+  const deleted = (senderName) => ({ content: null, type: "image", senderName, timestamp: "t", deleted: true });
+  it("says Message deleted with the usual prefixes", () => {
+    expect(previewText(deleted("bob"), { isGroup: false, myName: "Me" })).toBe("Message deleted");
+    expect(previewText(deleted("bob"), { isGroup: true, myName: "Me" })).toBe("bob: Message deleted");
+    expect(previewText(deleted("Me"), { isGroup: false, myName: "Me" })).toBe("You: Message deleted");
+  });
+});
+
+describe("applyPreviewUpdate", () => {
+  const a = mk("a", { unreadMessages: 2, lastMessage: { content: "x", timestamp: "2026-01-01T00:00:00Z" } });
+  const b = mk("b", { lastMessage: { content: "y", timestamp: "2026-01-03T00:00:00Z" } });
+  const lastMessage = { content: null, type: "text", senderName: "bob", timestamp: "2026-01-01T00:00:00Z", deleted: true };
+  it("replaces only that chat's lastMessage, keeping unread and order", () => {
+    const out = applyPreviewUpdate([a, b], { chatRoomId: "a", lastMessage });
+    expect(out.map((c) => c._id)).toEqual(["a", "b"]);
+    expect(out[0].lastMessage).toBe(lastMessage);
+    expect(out[0].unreadMessages).toBe(2);
+    expect(out[1]).toBe(b);
+    expect(a.lastMessage.content).toBe("x");
+  });
+  it("returns the same reference for an unknown id", () => {
+    const chats = [a, b];
+    expect(applyPreviewUpdate(chats, { chatRoomId: "nope", lastMessage })).toBe(chats);
   });
 });
