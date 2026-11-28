@@ -9,7 +9,7 @@
     <div class="chat-main">
       <!-- Chatroom Top Bar -->
       <div
-        v-if="selectedChatroomId"
+        v-if="selectedChatroom"
         class="chatroom-top-bar"
         @click="toggleSidebar"
       >
@@ -42,11 +42,13 @@
       </div>
 
       <MessageList
+        v-if="selectedChatroom"
         :chatroom-id="selectedChatroomId"
         :participants-amount="participantsAmount"
         :is-group-chat="isSelectedChatroomGroupChat"
       />
       <ChatInput
+        v-if="selectedChatroom"
         :chatroom-id="selectedChatroomId"
         :admin-permission-state="selectedChatroom?.adminPermissions || false"
         :is-connected-user-admin="isConnectedUserAdminInSelectedChatroom"
@@ -117,6 +119,9 @@ export default {
     selectedChatroomId(next, prev) {
       this.isSidebarOpen = false;
       this.focusWorkspaces = 0;
+      // While loading, openFromRoute does the check and the join.
+      if (this.loading) return;
+      if (!this.ensureChatAvailable()) return;
       this.loadWorkspaceCount();
       if (next && this.socket) {
         this.socket.emit(
@@ -129,17 +134,21 @@ export default {
     },
   },
   methods: {
-    // The chat in the URL may be gone (deleted, or I left it).
-    openFromRoute() {
+    // The chat in the URL may be gone (deleted, or I left it): go back to the
+    // list. Returns false when it did. Not while loading or after a load error.
+    ensureChatAvailable() {
+      if (this.loading || this.error) return true;
       const { missing } = resolveOpenChat(
         this.chatrooms,
         this.selectedChatroomId
       );
-      if (missing && !this.error) {
-        this.$router.replace(chatPath());
-        this.$toast.error("That chat isn't available anymore.");
-        return;
-      }
+      if (!missing) return true;
+      this.$router.replace(chatPath());
+      this.$toast.error("That chat isn't available anymore.");
+      return false;
+    },
+    openFromRoute() {
+      if (!this.ensureChatAvailable()) return;
       if (this.selectedChatroomId && this.socket) {
         this.socket.emit(
           "joinRoom",
