@@ -57,16 +57,24 @@ export const fetchUsersRelatedChats = async (
 
 export const fetchChatMessages = async (
   chatRoomId: mongoose.Types.ObjectId,
-  limit: number = 50
-): Promise<IMessage[]> => {
-  const messages = await Message.find({ chatRoomId })
+  opts: { before?: Date; limit?: number } = {}
+): Promise<{ messages: IMessage[]; hasMore: boolean }> => {
+  const limit = opts.limit ?? 50;
+  const filter: Record<string, unknown> = { chatRoomId };
+  if (opts.before) filter.createdAt = { $lt: opts.before };
+
+  // Fetch one extra row to learn whether older messages remain.
+  const rows = await Message.find(filter)
     .populate("senderId", "username profilePictureUrl")
     .populate("seenBy", "username profilePictureUrl")
-    .sort({ timestamp: 1 }) // Get latest messages first
-    .limit(limit)
+    .sort({ createdAt: -1, _id: -1 })
+    .limit(limit + 1)
     .exec();
 
-  return messages;
+  const hasMore = rows.length > limit;
+  const messages = rows.slice(0, limit).reverse();
+
+  return { messages, hasMore };
 };
 
 export const patchAdminPermissions = async (

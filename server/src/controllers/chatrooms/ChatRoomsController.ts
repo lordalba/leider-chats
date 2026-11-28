@@ -9,6 +9,7 @@ import {
   patchAdminPermissions
 } from "../../services/ChatRoomService";
 import { createChatRoom } from "../../services/ChatRoomService";
+import ChatRoom from "../../models/chatrooms/ChatRoom";
 import path from "path";
 import fs from "fs";
 
@@ -39,11 +40,37 @@ export const getChatMessages = async (
   res: Response
 ): Promise<Response> => {
   try {
-    let chatRoomId = new mongoose.Types.ObjectId(req.params.chatRoomId);
+    if (!mongoose.isValidObjectId(req.params.chatRoomId)) {
+      return res.status(400).json({ message: "Invalid chat id." });
+    }
+    const chatRoomId = new mongoose.Types.ObjectId(req.params.chatRoomId);
 
-    const chatMessages = await fetchChatMessages(chatRoomId);
+    const isMember = await ChatRoom.exists({
+      _id: chatRoomId,
+      participants: req.userId,
+    });
+    if (!isMember) {
+      return res
+        .status(403)
+        .json({ message: "You are not a member of this chat." });
+    }
 
-    return res.status(200).json(chatMessages);
+    let before: Date | undefined;
+    if (req.query.before !== undefined) {
+      before = new Date(String(req.query.before));
+      if (isNaN(before.getTime())) {
+        return res.status(400).json({ message: "Invalid before date." });
+      }
+    }
+
+    const parsedLimit = parseInt(String(req.query.limit), 10);
+    const limit = Number.isNaN(parsedLimit)
+      ? undefined
+      : Math.min(100, Math.max(1, parsedLimit));
+
+    const result = await fetchChatMessages(chatRoomId, { before, limit });
+
+    return res.status(200).json(result);
   } catch (error) {
     console.error(error);
     return res.status(500).json({ message: "Server error." });

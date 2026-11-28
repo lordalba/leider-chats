@@ -68,6 +68,7 @@ export default {
   data() {
     return {
       messages: [],
+      hasMore: false,
     };
   },
   computed: {
@@ -151,7 +152,8 @@ export default {
       try {
         if (chatroomId) {
           const response = await fetchChatMessages(chatroomId);
-          this.messages = response.data;
+          this.messages = response.data.messages;
+          this.hasMore = response.data.hasMore;
           this.$nextTick(() => {
             this.scrollToBottom();
           });
