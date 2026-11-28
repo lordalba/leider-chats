@@ -94,13 +94,42 @@ export const getRelatedChatroomsWithFriend = async (
   }
 };
 
+const INVALID_CHAT_REQUEST = "That chat request isn't valid. Refresh and try again.";
+const OBJECT_ID = /^[a-f0-9]{24}$/i;
+
+// `participants` is a JSON string of user ids (multipart field). Returns the
+// unique, lower-cased ids, or null when it isn't a JSON array of valid ids.
+const parseParticipants = (raw: unknown): string[] | null => {
+  if (typeof raw !== "string") return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(parsed)) return null;
+  if (!parsed.every((id) => typeof id === "string" && OBJECT_ID.test(id))) return null;
+  return [...new Set((parsed as string[]).map((id) => id.toLowerCase()))];
+};
+
 export const createChatroom = async (
   req: MyUserRequest,
   res: Response
 ): Promise<Response> => {
   try {
     const { participants, name } = req.body;
-    const participantIds: string[] = JSON.parse(participants);
+    const participantIds = parseParticipants(participants);
+    if (!participantIds) {
+      return res.status(400).json({ message: INVALID_CHAT_REQUEST });
+    }
+    const me = String(req.userId).toLowerCase();
+    if (!participantIds.some((id) => id !== me)) {
+      return res.status(400).json({ message: "Choose at least one friend to chat with." });
+    }
+    // Never hand out (or create) a chat the requester isn't part of.
+    if (!participantIds.includes(me)) {
+      return res.status(400).json({ message: INVALID_CHAT_REQUEST });
+    }
     const isGroupChat = participantIds.length > 2;
 
     // The client sends the literal "null" for an empty name field.

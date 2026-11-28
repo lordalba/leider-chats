@@ -109,6 +109,31 @@ describe("createChatRoom", () => {
     expect(direct.isGroupChat).toBe(false);
   });
 
+  it("returns one direct chat for two concurrent creates of the same pair", async () => {
+    await ChatRoom.init(); // the unique directKey index must exist
+    const a = await makeUser("alice");
+    const b = await makeUser("bob");
+    const [x, y] = await Promise.all([
+      createChatRoom([a._id, b._id] as any, null, null, a._id as any),
+      createChatRoom([b._id, a._id] as any, null, null, b._id as any),
+    ]);
+    expect(String(x._id)).toBe(String(y._id));
+    expect(await ChatRoom.countDocuments({})).toBe(1);
+  });
+
+  it("resolves a direct chat created before directKey existed", async () => {
+    const a = await makeUser("alice");
+    const b = await makeUser("bob");
+    const legacy = await ChatRoom.create({
+      participants: [a._id, b._id],
+      isGroupChat: false,
+      admins: [a._id],
+    });
+    const found = await createChatRoom([b._id, a._id] as any, null, null, b._id as any);
+    expect(String(found._id)).toBe(String(legacy._id));
+    expect(await ChatRoom.countDocuments({})).toBe(1);
+  });
+
   it("creates a new group every time", async () => {
     const a = await makeUser("alice");
     const b = await makeUser("bob");

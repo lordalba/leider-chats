@@ -88,6 +88,8 @@ export default {
       workspaceCount: 0,
       focusWorkspaces: 0,
       typingNames: [],
+      // "Message" on a participant is in flight: ignore repeat clicks.
+      openingDirectChat: false,
     };
   },
   beforeDestroy() {
@@ -246,6 +248,8 @@ export default {
     },
     // "Message" on a participant in the drawer: open (or create) our direct chat.
     async messageParticipant(userId) {
+      if (this.openingDirectChat) return;
+      this.openingDirectChat = true;
       const form = new FormData();
       form.append("participants", JSON.stringify(chatParticipants([userId], this.myId)));
       try {
@@ -254,6 +258,8 @@ export default {
       } catch (error) {
         console.error("Failed to open the direct chat:", error);
         this.$toast.error(createErrorMessage(error));
+      } finally {
+        this.openingDirectChat = false;
       }
     },
     handleChatroomDeleted(data) {

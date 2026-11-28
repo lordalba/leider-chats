@@ -13,6 +13,7 @@ export default interface IChatRoom extends Document {
   name: string;
   imageUrl: string;
   isGroupChat: boolean;
+  directKey?: string;
   lastMessage: {
     content: string | null;
     type: MessageType;

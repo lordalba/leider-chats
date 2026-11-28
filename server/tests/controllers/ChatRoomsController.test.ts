@@ -180,4 +180,78 @@ describe("createChatroom", () => {
     expect(r.body.name).toBe(name);
     expect(r.body.isGroupChat).toBe(true);
   });
+
+  const INVALID = { message: "That chat request isn't valid. Refresh and try again." };
+  const TOO_FEW = { message: "Choose at least one friend to chat with." };
+
+  it("rejects a request that leaves the creator out with 400 and leaks nothing", async () => {
+    const { a, b, c } = await people();
+    const existing = await call(createChatroom, {
+      userId: String(b._id),
+      body: { participants: ids(b, c) },
+    });
+    expect(existing.status).toBe(200);
+    const r = await call(createChatroom, {
+      userId: String(a._id),
+      body: { participants: ids(b, c) },
+    });
+    expect(r.status).toBe(400);
+    expect(r.body).toEqual(INVALID);
+  });
+
+  it("dedupes ids: [me, me, bob] is a direct chat", async () => {
+    const { a, b } = await people();
+    const r = await call(createChatroom, {
+      userId: String(a._id),
+      body: { participants: ids(a, a, b), name: "null" },
+    });
+    expect(r.status).toBe(200);
+    expect(r.body.isGroupChat).toBe(false);
+    expect(r.body.participants).toHaveLength(2);
+  });
+
+  it("rejects a chat with only yourself with 400", async () => {
+    const { a } = await people();
+    for (const list of [ids(a), ids(a, a), "[]"]) {
+      const r = await call(createChatroom, {
+        userId: String(a._id),
+        body: { participants: list },
+      });
+      expect(r.status).toBe(400);
+      expect(r.body).toEqual(TOO_FEW);
+    }
+    expect(await ChatRoom.countDocuments({})).toBe(0);
+  });
+
+  it("rejects malformed participants JSON with 400", async () => {
+    const { a } = await people();
+    const r = await call(createChatroom, {
+      userId: String(a._id),
+      body: { participants: "[not json" },
+    });
+    expect(r.status).toBe(400);
+    expect(r.body).toEqual(INVALID);
+  });
+
+  it("rejects non-array participants with 400", async () => {
+    const { a } = await people();
+    for (const value of ["5", "{}", "null", undefined]) {
+      const r = await call(createChatroom, {
+        userId: String(a._id),
+        body: { participants: value },
+      });
+      expect(r.status).toBe(400);
+      expect(r.body).toEqual(INVALID);
+    }
+  });
+
+  it("rejects an invalid participant id with 400", async () => {
+    const { a } = await people();
+    const r = await call(createChatroom, {
+      userId: String(a._id),
+      body: { participants: JSON.stringify([String(a._id), "nope"]) },
+    });
+    expect(r.status).toBe(400);
+    expect(r.body).toEqual(INVALID);
+  });
 });

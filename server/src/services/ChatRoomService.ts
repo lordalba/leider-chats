@@ -4,24 +4,49 @@ import IMessage from "../types/chatrooms/IMessage";
 import IChatRoom from "../types/chatrooms/IChatRoom";
 import mongoose from "mongoose";
 
+export const directChatKey = (
+  a: mongoose.Types.ObjectId | string,
+  b: mongoose.Types.ObjectId | string
+): string => [String(a), String(b)].sort().join(":");
+
+const isDuplicateKeyError = (error: unknown): boolean =>
+  !!error && (error as { code?: number }).code === 11000;
+
 const findOrCreateDirectChat = async (
   a: mongoose.Types.ObjectId,
   b: mongoose.Types.ObjectId,
   chatCreatorId: mongoose.Types.ObjectId
 ): Promise<IChatRoom> => {
+  // Also finds direct chats created before directKey existed.
   const existing = await ChatRoom.findOne({
     isGroupChat: false,
     participants: { $all: [a, b], $size: 2 },
   }).exec();
   if (existing) return existing;
 
-  const chatRoom = new ChatRoom({
-    participants: [a, b],
-    isGroupChat: false,
-    admins: [chatCreatorId],
-  });
-  await chatRoom.save();
-  return chatRoom;
+  const directKey = directChatKey(a, b);
+  const upsert = () =>
+    ChatRoom.findOneAndUpdate(
+      { directKey },
+      {
+        $setOnInsert: {
+          participants: [a, b],
+          isGroupChat: false,
+          admins: [chatCreatorId],
+          adminPermissions: false,
+        },
+      },
+      { upsert: true, new: true }
+    ).exec();
+  try {
+    return (await upsert()) as IChatRoom;
+  } catch (error) {
+    // Two upserts raced on the unique index: the other one inserted it.
+    if (!isDuplicateKeyError(error)) throw error;
+    const winner = await ChatRoom.findOne({ directKey }).exec();
+    if (!winner) throw error;
+    return winner;
+  }
 };
 
 export const createChatRoom = async (

@@ -33,6 +33,15 @@ const chatRoomSchema = new Schema<IChatRoom>(
       type: Boolean,
       required: true
     },
+    // Direct chats only: the two sorted participant ids joined by ":". The
+    // unique index makes concurrent "open our direct chat" requests resolve
+    // to one document. Groups never set it (sparse).
+    directKey: {
+      type: String,
+      required: false,
+      unique: true,
+      sparse: true,
+    },
     admins: [
       {
         type: Schema.Types.ObjectId,
